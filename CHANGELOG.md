@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased: maths fixes (2026-11-06)
+## 1.2.0 (2026-12-04): maths fixes
 
 A full audit of the statistics (72 findings, checked on real data) and fixes for all of them. Highlights: "average" is now the bracket's real average (51.7% in Emerald+, not 50%); pairs without enough games count with their prior uncertainty instead of as certain zeros; DD Score is role-neutral (checked on 591 Master+ games: every role averages 5.35–5.47 with 18–22% of MVP/ACE badges); Builds PP uses a pick-rate-dependent prior (next-patch slope 0.9–1.15 instead of up to 1.85).
 
