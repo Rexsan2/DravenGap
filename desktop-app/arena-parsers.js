@@ -140,12 +140,14 @@ function parseChampionPage(html) {
     const slots = {};
     for (let s = 1; s <= 6; s++) slots[s] = items('item' + s);
 
-    // partners: [id, wr together, synergy delta, normalised delta, pick, games] per lane key (Arena has one: "middle")
+    // partners: [id, wr together, synergy delta, normalised delta, pick, games] per lane key (Arena has one: "middle").
+    // delta (v[2]) = together - (A + B) / 2: it still holds half of each champion's own strength, so it is NOT "no synergy" at 0.
+    // ndelta (v[3]) = together - (A + B - average): the pair against an additive model of the two champions, about 0 for no synergy (B7).
     const teamRaw = get(main.team);
     const lane = isObj(teamRaw) ? Object.keys(teamRaw)[0] : null;
     const partners = [];
     // (rows() insists on v[3] being a number: for this table that is the normalised delta, so it passes)
-    for (const v of rows({ t: lane ? teamRaw[lane] : null }, 't')) if (typeof v[5] === 'number') partners.push({ id: v[0], wr: v[1], delta: v[2], pick: v[4], games: v[5] });
+    for (const v of rows({ t: lane ? teamRaw[lane] : null }, 't')) if (typeof v[5] === 'number') partners.push({ id: v[0], wr: v[1], delta: v[2], ndelta: v[3], pick: v[4], games: v[5] });
 
     const pl = placements(hdr);
     return {

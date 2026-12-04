@@ -65,10 +65,11 @@ class CoachlessError extends Error {
 // One HTTP request. Resolves { status, headers, text }. The abort listener is removed as soon as the
 // request settles: the signal lives for the whole download, and a leftover listener keeps its request,
 // response and body alive (the LoLalytics scraper leaked ~1 GB per dataset this way).
-function httpRequest(method, path, bodyText, signal) {
+function httpRequest(method, path, bodyText, signal, token) {
     return new Promise((resolve, reject) => {
         if (signal && signal.aborted) { reject(new Error('cancelled')); return; }
         const headers = { 'User-Agent': USER_AGENT, 'Accept': 'application/json' };
+        if (token) headers['Authorization'] = 'Bearer ' + token; // Coachless premium (coachless-auth.js), as the website sends it
         if (bodyText !== null) {
             headers['Content-Type'] = 'application/json';
             headers['Content-Length'] = Buffer.byteLength(bodyText);
@@ -132,22 +133,37 @@ async function acquireSlot(signal, limits = BULK_LIMITS) {
 }
 function releaseSlot(limits = BULK_LIMITS) { limiter.inFlight[limits.pool] = Math.max(0, (limiter.inFlight[limits.pool] || 0) - 1); }
 
+// Optional premium sign-in (coachless-auth.js): { getToken(): Promise<string|null>, invalidate() }. Without it, or signed out,
+// requests go out anonymously exactly as before (free tier: one patch per request).
+let auth = null;
+function setAuth(a) { auth = a || null; }
+async function currentToken() { try { return auth ? await auth.getToken() : null; } catch (e) { return null; } }
+// Multi-patch requests (patchAdditions > 0) are premium only: Coachless answers 403 without a subscribed token.
+const isPooledBody = body => !!(body && body.commonFilters && body.commonFilters.patch && body.commonFilters.patch.patchAdditions > 0);
+
 // Rate-limited API client (counts requests/retries for one job; the limit itself is process-wide).
 function createClient(signal, limits = BULK_LIMITS) {
     const client = { requests: 0, retries: 0 };
     client.call = async (method, path, body) => {
         const bodyText = body === undefined ? null : JSON.stringify(body);
-        let lastError = null;
+        let lastError = null, renewed = false;
         for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+            const token = await currentToken();
+            if (isPooledBody(body) && !token) throw new CoachlessError('Multi-patch builds need a Coachless premium sign-in.', 'PREMIUM_REQUIRED', 403);
             await acquireSlot(signal, limits);
             client.requests++;
             let retryDelay = null;
             try {
-                const r = await httpRequest(method, path, bodyText, signal);
+                const r = await httpRequest(method, path, bodyText, signal, token);
                 if (r.status === 200) {
                     try { return JSON.parse(r.text); }
                     catch (e) { throw new CoachlessError(`${path}: response is not JSON`, 'BAD_RESPONSE', 200); }
                 }
+                // A refused token: read a fresh one from the site once and retry, before treating it as a refusal.
+                if ((r.status === 401 || r.status === 403) && token && !renewed && auth) {
+                    renewed = true; auth.invalidate(); attempt--; continue;
+                }
+                if (r.status === 403 && isPooledBody(body)) throw new CoachlessError('Coachless refused a multi-patch request: premium is not active for this sign-in.', 'PREMIUM_REQUIRED', 403);
                 if (r.status === 401 || r.status === 403) throw new CoachlessError(`Coachless refused the request (HTTP ${r.status}) - stopping`, 'AUTH', r.status);
                 if (r.status === 429) {
                     const raw = r.headers && r.headers['retry-after'];
@@ -259,11 +275,12 @@ const KEYSTONE_TREE = {
 const treeOfKeystone = id => KEYSTONE_TREE[id] || null;
 
 // ---- One champion-role ---------------------------------------------------------------------------
+// '16.18' = one patch; '16.22+12' = patch 16.22 pooled with the 12 patches before it by Coachless itself (premium: patchAdditions).
 function parsePatch(patch) {
-    if (patch && typeof patch === 'object') return { major: patch.major, patch: patch.patch };
-    const m = /^(\d+)\.(\d+)$/.exec(String(patch));
-    if (!m) throw new Error(`Bad patch "${patch}" (expected e.g. "16.18")`);
-    return { major: Number(m[1]), patch: Number(m[2]) };
+    if (patch && typeof patch === 'object') return { major: patch.major, patch: patch.patch, additions: patch.additions || 0 };
+    const m = /^(\d+)\.(\d+)(?:\+(\d+))?$/.exec(String(patch));
+    if (!m) throw new Error(`Bad patch "${patch}" (expected e.g. "16.18" or "16.22+12")`);
+    return { major: Number(m[1]), patch: Number(m[2]), additions: m[3] ? Number(m[3]) : 0 };
 }
 
 // matchupKey: only games against that champion (the website's "vs" filter); null = all games
@@ -271,7 +288,7 @@ function commonFilters(patch, championKey, roleId, matchupKey) {
     const p = parsePatch(patch);
     const vs = Number(matchupKey);
     return {
-        patch: { major: p.major, patch: p.patch, patchAdditions: 0 }, championIds: [Number(championKey)],
+        patch: { major: p.major, patch: p.patch, patchAdditions: p.additions }, championIds: [Number(championKey)],
         matchupChampionIds: Number.isInteger(vs) && vs > 0 ? [vs] : null,
         leagueTiers: LEAGUE_TIERS, regions: null, role: roleId
     };
@@ -420,6 +437,55 @@ async function scrapeChampionRoleFull(opts) {
     record.requests = client.requests;
     return record;
 }
+// ---- Rune tree view (like coachless.gg/runes/tree/<champ>/<primary>/<secondary>) ------------------------------------------
+// The website's tree view asks with keystone: null, so the rows cover every game of the primary tree (all its keystones), and
+// keeps runeEffects: per-rune stats ([{ type, value }], value already formatted by Coachless, e.g. "1427" or "9:12"; the type
+// labels are in the renderer). 4 requests at once + 1 for the secondary rows (it needs the secondary tree: the most played one
+// unless one is asked for). Returns { primary, secondary, keystones, primaryRows, secondaryTrees, secondaryRows, shards, requests }.
+const RUNE_TREES = [8000, 8100, 8200, 8300, 8400];
+const normFx = list => (Array.isArray(list) ? list.filter(e => e && Number.isInteger(e.type) && e.value != null).map(e => [e.type, String(e.value)]) : []);
+function normTreeRows(what, rows) {
+    rows = cleanRows(what, rows, ['rune', 'wpaOverall', 'occurrence']);
+    const total = rows.reduce((s, r) => s + r.occurrence, 0);
+    return rows.map(r => ({ id: r.rune, wpa: frac(r.wpaOverall), games: r.occurrence, pickRate: total > 0 ? Number((r.occurrence / total).toFixed(6)) : 0, fx: normFx(r.runeEffects) }))
+        .sort(byGamesDesc);
+}
+function normTreeGroups(what, data, keys) {
+    if (!data || typeof data !== 'object') fail(what, 'expected an object');
+    const out = {};
+    for (const k of keys) out[k] = normTreeRows(`${what}.${k}`, data[k] || []);
+    return out;
+}
+async function scrapeRuneTree(opts) {
+    const { client, cf, tag } = roleContext(opts);
+    const P = Number(opts.primary);
+    if (!RUNE_TREES.includes(P)) throw new Error(`Unknown rune tree "${opts.primary}"`);
+    const ROWS = ['rowOnes', 'rowTwos', 'rowThrees'];
+    const [ksRaw, primRaw, playRaw, shardRaw] = await Promise.all([
+        client.call('POST', '/Rune/GetKeystoneData', { commonFilters: cf }),
+        client.call('POST', '/Rune/GetRunesForKeystoneAndTree', { commonFilters: cf, keystone: null, mainTree: P, treeToLoad: P }),
+        client.call('POST', '/Rune/GetSecondaryTreePlaycount', { commonFilters: cf, tree: P, keystone: null }),
+        client.call('POST', '/Rune/GetShardsForKeystoneAndTree', { commonFilters: cf, keystone: null })
+    ]);
+    const secondaryTrees = cleanRows(`${tag} tree secondaryTrees`, playRaw, ['tree', 'occurrence'])
+        .map(r => ({ tree: r.tree, pickRate: frac(r.occurrence) })).sort((a, b) => b.pickRate - a.pickRate);
+    let S = Number(opts.secondary);
+    if (!RUNE_TREES.includes(S) || S === P) S = (secondaryTrees[0] && secondaryTrees[0].tree) || RUNE_TREES.find(t => t !== P);
+    const secRaw = await client.call('POST', '/Rune/GetRunesForKeystoneAndTree', { commonFilters: cf, keystone: null, mainTree: P, treeToLoad: S });
+    return {
+        primary: P, secondary: S,
+        keystones: normTreeRows(`${tag} tree keystones`, ksRaw).map(k => Object.assign({ tree: treeOfKeystone(k.id) }, k)),
+        primaryRows: normTreeGroups(`${tag} tree primary`, primRaw, ROWS),
+        secondaryTrees,
+        secondaryRows: normTreeGroups(`${tag} tree secondary`, secRaw, ROWS),
+        shards: normTreeGroups(`${tag} tree shards`, shardRaw, ['offense', 'flex', 'defense']),
+        requests: client.requests
+    };
+}
+function scrapeRuneTreeOnDemand(opts) {
+    return scrapeRuneTree(Object.assign({}, opts, { client: createClient(opts.signal, DETAIL_LIMITS) }));
+}
+
 // On demand, in two steps like the website: the overview first (one parallel burst), then the detail tables.
 function scrapeOverviewOnDemand(opts) {
     return scrapeChampionRole(Object.assign({}, opts, { parallel: true, client: createClient(opts.signal, BROWSER_LIMITS) }));
@@ -530,7 +596,7 @@ function buildDataset(label, state, patchMatchCount) {
 
 module.exports = {
     getPatches, getChampionKeys, scrapeChampionRole, scrapeChampionRoleDetail, scrapeChampionRoleFull, rateLimitStatus,
-    scrapeOverviewOnDemand, scrapeDetailOnDemand,
-    scrapePatch, buildDataset, createClient,
+    scrapeOverviewOnDemand, scrapeDetailOnDemand, scrapeRuneTree, scrapeRuneTreeOnDemand, RUNE_TREES,
+    scrapePatch, buildDataset, createClient, setAuth, parsePatch,
     ROLE_IDS, SCHEMA_VERSION, DEFAULT_RUNE_OPTIONS, treeOfKeystone, MAX_CONCURRENT
 };

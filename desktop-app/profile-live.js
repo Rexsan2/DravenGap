@@ -24,6 +24,7 @@ const THRESHOLDS = {
     smurfLevel: 40,            // Smurf?: account level at most this (only known for cached profiles) with a winning record ...
     smurfLevelMinGames: 10,
     smurfLevelWr: 55,
+    smurfPValue: 0.01,         // "Smurf?" needs a win count whose one-sided binomial tail against 50% is below this: 13+/15, 16+/20, 22+/30 (P14)
     smurfGamesMin: 15,         // ... or a short ranked record (smurfGamesMin..smurfGamesMax games) with a very high win rate
     smurfGamesMax: 60,
     smurfWr: 65,
@@ -33,8 +34,9 @@ const THRESHOLDS = {
 
 const SMITE = 11;
 const TAG_DEFS = {
-    hot: { label: 'Hot streak', cls: 'good' },
-    tilt: { label: 'Loss streak', cls: 'bad' },
+    // Streaks are shown neutrally ("Recent: W W W"): three alike at the head of the last 5-10 games is ordinary binomial spread, not a form verdict (maths audit P14)
+    hot: { label: 'Recent: W W W', cls: 'info' },
+    tilt: { label: 'Recent: L L L', cls: 'info' },
     veteran: { label: 'Veteran', cls: 'info' },
     first: { label: 'First time', cls: 'warn' },
     newchamp: { label: 'New to champ', cls: 'warn' },
@@ -43,6 +45,14 @@ const TAG_DEFS = {
     smurf: { label: 'Smurf?', cls: 'bad' }
 };
 const ROLE_NAME = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', UTILITY: 'Support' };
+
+// P(X >= w) for X ~ Binomial(n, 0.5), exact
+function binomTail(w, n) {
+    if (!(n > 0)) return 1;
+    let c = 1, sum = 0;                       // c = C(n, k), built up with k
+    for (let k = 0; k <= n; k++) { if (k >= w) sum += c; c = c * (n - k) / (k + 1); }
+    return sum / Math.pow(2, n);
+}
 
 const num = v => (typeof v === 'number' && isFinite(v) ? v : null);
 const soloOf = p => (Array.isArray(p.ranked) ? p.ranked.find(e => e && e.queueType === 'RANKED_SOLO_5x5') : null) || null;
@@ -70,7 +80,7 @@ function mainRole(roles) {
 function computeTags(p, T = THRESHOLDS) {
     const out = [];
     if (!p || p.bot) return out;
-    const add = (id, tip) => out.push({ id, label: TAG_DEFS[id].label, cls: TAG_DEFS[id].cls, tip });
+    const add = (id, tip, label) => out.push({ id, label: label || TAG_DEFS[id].label, cls: TAG_DEFS[id].cls, tip });
     const solo = soloOf(p);
     const games = solo ? (solo.wins | 0) + (solo.losses | 0) : null;
     const wr = games ? (solo.wins / games) * 100 : null;
@@ -79,9 +89,10 @@ function computeTags(p, T = THRESHOLDS) {
     // streaks: recent results when known, else the league flag (hotStreak = 3+ wins in a row)
     const st = streakOf(p.form && p.form.results);
     const nForm = p.form && p.form.results ? p.form.results.length : 0;
-    if (st.win >= T.streak) add('hot', `${st.win} wins in a row in the most recent ${nForm} games (rule: ${T.streak}+ in a row).`);
-    else if (st.loss >= T.streak) add('tilt', `${st.loss} losses in a row in the most recent ${nForm} games (rule: ${T.streak}+ in a row).`);
-    else if (!nForm && solo && solo.hotStreak) add('hot', 'Riot reports a win streak in ranked solo (3+ wins in a row).');
+    const recent = n => (p.form && p.form.results ? p.form.results.slice(0, Math.min(n, 5)).map(r => (r ? 'W' : 'L')).join(' ') : '');
+    if (st.win >= T.streak) add('hot', `${st.win} wins in a row in the most recent ${nForm} games. Not a form verdict: runs like this are normal luck.`, `Recent: ${recent(st.win)}`);
+    else if (st.loss >= T.streak) add('tilt', `${st.loss} losses in a row in the most recent ${nForm} games. Not a form verdict: runs like this are normal luck.`, `Recent: ${recent(st.loss)}`);
+    else if (!nForm && solo && solo.hotStreak) add('hot', 'Riot reports a win streak in ranked solo (3+ wins in a row). Not a form verdict.');
 
     if (games != null && games >= T.veteranGames) add('veteran', `${games} ranked solo games this season (rule: ${T.veteranGames}+).`);
 
@@ -117,8 +128,9 @@ function computeTags(p, T = THRESHOLDS) {
     // smurf?
     const lvl = num(p.summonerLevel);
     if (wr != null) {
-        if (lvl != null && lvl <= T.smurfLevel && games >= T.smurfLevelMinGames && wr >= T.smurfLevelWr) add('smurf', `Account level ${lvl} (rule: ${T.smurfLevel} or less) with ${Math.round(wr)}% win rate over ${games} ranked games.`);
-        else if (games >= T.smurfGamesMin && games <= T.smurfGamesMax && wr >= T.smurfWr) add('smurf', `${Math.round(wr)}% win rate over only ${games} ranked solo games (rule: ${T.smurfWr}%+ within ${T.smurfGamesMin}-${T.smurfGamesMax} games).`);
+        const unlikely = binomTail(solo.wins | 0, games) < T.smurfPValue;     // P(this many wins by luck alone at a true 50%)
+        if (lvl != null && lvl <= T.smurfLevel && games >= T.smurfLevelMinGames && wr >= T.smurfLevelWr && unlikely) add('smurf', `Account level ${lvl} (rule: ${T.smurfLevel} or less) with ${Math.round(wr)}% win rate over ${games} ranked games.`);
+        else if (games >= T.smurfGamesMin && games <= T.smurfGamesMax && wr >= T.smurfWr && unlikely) add('smurf', `${Math.round(wr)}% win rate over only ${games} ranked solo games (rule: ${T.smurfWr}%+ within ${T.smurfGamesMin}-${T.smurfGamesMax} games).`);
     }
     return out;
 }
@@ -230,4 +242,4 @@ function pairsFromIds(idLists, sameTeam) {
     return out;
 }
 
-module.exports = { resolveChamp, normName, THRESHOLDS, TAG_DEFS, ROLE_NAME, computeTags, streakOf, mainRole, rankScore, scoreToRank, teamSummary, detectPremades, pairsFromIds, GROUP_COLORS };
+module.exports = { binomTail, resolveChamp, normName, THRESHOLDS, TAG_DEFS, ROLE_NAME, computeTags, streakOf, mainRole, rankScore, scoreToRank, teamSummary, detectPremades, pairsFromIds, GROUP_COLORS };

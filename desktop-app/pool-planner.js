@@ -10,15 +10,17 @@
 //   blind value of c = Σ_o w(o) · e(c, o)                    "you pick first"
 // The pool is chosen greedily from your champions (DD.myPool: 3+ games in your history or 20,000+ mastery, played in that role):
 // the best blind pick first, then whichever champion raises V the most, up to 3. A gap is an opponent seen in 2%+ of games that
-// the chosen pool answers below 49%. The max over a few noisy estimates flatters a pool a little; the shrinkage keeps that small,
-// so differences under about half a point are not worth acting on.
+// the chosen pool answers more than 1 point below the role's average win rate (51.7% in Emerald+, so about 50.7%: a fixed 49% was
+// 2.7 points below average, maths audit D1). "Faced" is the opponent's share of the lane's picks (its pick rate over the
+// opponents listed), about half its tier-list Pick rate, which counts both teams (D12). The max over a few noisy estimates flatters a
+// pool a little; the shrinkage keeps that small, so differences under about half a point are not worth acting on.
 (function () {
     'use strict';
     const DD = window.DD;
     if (!DD) return;
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const LANE = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', SUPPORT: 'Support' };
-    const MAX_POOL = 3, GAP_SHARE = 0.02, GAP_WR = 0.49, MIN_FREQ = 0.1, MIN_PICK = 0.005;
+    const MAX_POOL = 3, GAP_SHARE = 0.02, GAP_BELOW = 0.01, MIN_FREQ = 0.1, MIN_PICK = 0.005;
     const pct = (v, d = 1) => (v * 100).toFixed(d) + '%';
     const champ = id => (DD.getChampions() || []).find(c => c.id === id) || null;
     const img = id => { const c = champ(id), v = DD.getLatestPatch && DD.getLatestPatch(); return c && v ? `${DD.ddragonBase}/cdn/${v}/img/champion/${c.image.full}` : ''; };
@@ -67,6 +69,8 @@
             base[c.champion] = b;
             vecs[c.champion] = opps.map(o => (o.champion === c.champion ? b : by.has(o.champion) ? by.get(o.champion) : b));
         }
+        // the role's average win rate in this dataset: the neutral point of every "gain" and of the gap rule (D1)
+        const ref = tier.mean && tier.mean[role] > 0 ? tier.mean[role] : 0.5, gapWr = ref - GAP_BELOW;
         const poolKnown = Array.isArray(mine);
         const pool = poolKnown ? mine.filter(c => vecs[c]) : [];
         const pick = choose(vecs, w, pool);
@@ -76,7 +80,7 @@
         if (pick.chosen.length) opps.forEach((o, i) => {
             if (w[i] < GAP_SHARE) return;
             const bestMine = Math.max(...pick.chosen.map(c => vecs[c][i]));
-            if (bestMine >= GAP_WR) return;
+            if (bestMine >= gapWr) return;
             let ans = null; for (const c of Object.keys(vecs)) if (c !== o.champion && (!ans || vecs[c][i] > vecs[ans][i])) ans = c;
             gaps.push({ opp: o.champion, share: w[i], mine: bestMine, answer: ans, answerWr: ans ? vecs[ans][i] : null });
         });
@@ -84,10 +88,10 @@
         let learn = null;
         for (const c of Object.keys(vecs)) {
             if (pick.chosen.includes(c) || pool.includes(c)) continue;
-            const gain = pick.chosen.length ? pick.valueOf([...pick.chosen, c]) - pick.value : blind(c) - 0.5;
+            const gain = pick.chosen.length ? pick.valueOf([...pick.chosen, c]) - pick.value : blind(c) - ref;
             if (!learn || gain > learn.gain) learn = { champ: c, gain };
         }
-        const out = { role, label: tier.label, poolKnown, pool, chosen: pick.chosen, steps: pick.steps, stop: pick.stop, value: pick.value, blind: Object.fromEntries(pick.chosen.map(c => [c, blind(c)])),
+        const out = { role, label: tier.label, ref, gapWr, poolKnown, pool, chosen: pick.chosen, steps: pick.steps, stop: pick.stop, value: pick.value, blind: Object.fromEntries(pick.chosen.map(c => [c, blind(c)])),
             gaps: gaps.sort((a, b) => b.share - a.share).slice(0, 8), learn, opponents: opps.length };
         memo.clear(); memo.set(key, out);
         return out;
@@ -101,7 +105,7 @@
         if (!P.poolKnown) return h + `<div class="pp-note">Your pool is not known yet: it comes from your games (League client, or a Riot key in Settings) and mastery, like <b>My pool</b> in the draft.</div></div>`;
         if (!P.chosen.length) {
             h += `<div class="pp-note">None of your champions (3+ games or 20,000+ mastery) is played in ${esc(lane)} often enough to plan with.</div>`;
-            if (P.learn) h += `<div class="pp-card"><b>Best blind pick to learn for ${esc(lane)}:</b> ${icon(P.learn.champ)} ${name(P.learn.champ)} (${(P.learn.gain * 100 >= 0 ? '+' : '') + (P.learn.gain * 100).toFixed(1)} pts against an average opponent)</div>`;
+            if (P.learn) h += `<div class="pp-card"><b>Best blind pick to learn for ${esc(lane)}:</b> ${icon(P.learn.champ)} ${name(P.learn.champ)} (${(P.learn.gain * 100 >= 0 ? '+' : '') + (P.learn.gain * 100).toFixed(1)} pts over the ${esc(lane)} average against an average opponent)</div>`;
             return h + '</div>';
         }
         h += `<div class="pp-card"><div class="pp-h">Your best ${P.chosen.length === 1 ? 'pick' : P.chosen.length === 2 ? 'pair' : 'trio'} for ${esc(lane)}</div><div class="pp-steps">`;
@@ -112,10 +116,10 @@
         const others = P.pool.length - P.chosen.length, otherTxt = `Your other ${others} ${esc(lane)} champion${others === 1 ? '' : 's'}`;
         h += `</div><div class="pp-m">With the best of them against each opponent: <b>${pct(P.value)}</b> expected win rate in lane matchups.${others > 0 ? (P.stop === 'cap' ? ` ${otherTxt} ${others === 1 ? 'is' : 'are'} left out: the planner keeps ${MAX_POOL}.` : ` ${otherTxt} add${others === 1 ? 's' : ''} less than 0.05 pts.`) : ''}</div></div>`;
         if (P.gaps.length) {
-            h += `<div class="pp-card"><div class="pp-h">Gaps: common opponents your pool answers below 49%</div><table class="pp-t"><thead><tr><th class="l">Opponent</th><th>Seen</th><th>Your best</th><th class="l">Best answer</th></tr></thead><tbody>`;
+            h += `<div class="pp-card"><div class="pp-h">Gaps: common opponents your pool answers below ${pct(P.gapWr)}</div><div class="pp-m">1 point under the ${esc(lane)} average (${pct(P.ref)}). Faced = the opponent's share of the lane's picks, about half its tier-list Pick rate (which counts both teams).</div><table class="pp-t"><thead><tr><th class="l">Opponent</th><th title="Its share of the lane's picks: its pick rate over the opponents listed">Faced</th><th>Your best</th><th class="l">Best answer</th></tr></thead><tbody>`;
             h += P.gaps.map(g => `<tr><td class="l">${icon(g.opp)} ${name(g.opp)}</td><td>${pct(g.share)}</td><td class="delta-neg">${pct(g.mine)}</td><td class="l">${g.answer ? `${icon(g.answer)} ${name(g.answer)} <span class="pp-m">${pct(g.answerWr)}</span>` : '–'}</td></tr>`).join('');
             h += '</tbody></table></div>';
-        } else h += `<div class="pp-card pp-ok">No gaps: your pool answers every opponent seen in 2%+ of games at 49% or better.</div>`;
+        } else h += `<div class="pp-card pp-ok">No gaps: your pool answers every opponent that is 2%+ of the lane's picks at ${pct(P.gapWr)} or better (1 point under the ${esc(lane)} average).</div>`;
         if (P.learn && P.learn.gain > 0.0005) h += `<div class="pp-card"><b>Most useful to learn next:</b> ${icon(P.learn.champ)} ${name(P.learn.champ)} <span class="pp-m">(+${(P.learn.gain * 100).toFixed(1)} pts to your pool's lane win rate)</span></div>`;
         return h + '</div>';
     }

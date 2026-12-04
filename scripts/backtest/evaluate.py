@@ -21,6 +21,7 @@ Variants (all driven by a ModelConfig in draftdiff_model.py, so new JS features 
     <cfg>:base    baseline - base WRs only                      (a)
     <cfg>:raw     base + raw total delta (what "Total Δ" shows)  (b)
     <cfg>:shrunk  base + shrunk delta (Σ k·d, what PP uses)      (c)
+    <cfg>:verdict the app's draft verdict (logit, strength vs role means, Borrow strength when --ref-* is given)  (d)
 
 Usage:
     python evaluate.py --matches matches.jsonl --r2 days_30/platinum_plus
@@ -33,7 +34,8 @@ import sys
 import time
 
 from draftdiff_model import (ROLES, PP_DELTA_CORRELATION, load_dataset, standard_configs,
-                             champion_terms, inflate_variance, normal_cdf, team_terms)
+                             champion_terms, inflate_variance, normal_cdf, team_terms, draft_verdict,
+                             DEFAULT_MIN_GAMES)
 
 EPS = 1e-9
 
@@ -67,7 +69,8 @@ class Records:
         self.raw_diff = []
         self.shr_diff = []
         self.var_blue = []      # per-match: sum over all 10 champions of uninflated posterior variance (rho=0)
-        self.champs = []        # per champion instance: (match_idx, side(+1 blue/-1 red), post_mean, var, n)
+        self.champs = []        # per champion instance: (match_idx, side(+1 blue/-1 red), post_mean, var, n, prior_var)
+        self.verdict = []       # per match: the app's draft verdict P(blue wins) (logit model, getDraftVerdict)
         self.skipped = 0
 
 
@@ -85,9 +88,11 @@ def build_records(ds, cfg, matches):
         rec.base_diff.append(sum(t[0] - 0.5 for t in tb) - sum(t[0] - 0.5 for t in tr))
         rec.raw_diff.append(sum(t[1] for t in tb) - sum(t[1] for t in tr))
         rec.shr_diff.append(sum(t[2] for t in tb) - sum(t[2] for t in tr))
+        v = draft_verdict(ds, cfg, blue, red)
+        rec.verdict.append(v['left_wr'] if v else 0.5)
         for side, terms in ((1, tb), (-1, tr)):
             for t in terms:
-                rec.champs.append((idx, side, t[2], t[3], t[4]))
+                rec.champs.append((idx, side, t[2], t[3], t[4], t[5] if len(t) > 5 else 0.0))
     return rec
 
 
@@ -99,6 +104,8 @@ def clip_p(p):
 def predict(rec, mode, w, bias=0.0):
     if mode == 'base':
         return [clip_p(0.5 + b + bias) for b in rec.base_diff]
+    if mode == 'verdict':     # the app's draft verdict (no weight: it is the model's own logit prediction)
+        return [clip_p(p + bias) for p in rec.verdict]
     d = rec.raw_diff if mode == 'raw' else rec.shr_diff
     return [clip_p(0.5 + b + w * x + bias) for b, x in zip(rec.base_diff, d)]
 
@@ -147,11 +154,12 @@ def print_calibration(name, rows, ece):
 # ----------------------------------------------------------------------------- PP calibration
 def pp_values(rec, rho):
     out = []
-    for (_i, _s, m, v, n) in rec.champs:
-        if n == 0 or v <= 0:
+    for (_i, _s, m, v, n, *rest) in rec.champs:
+        tot = inflate_variance(v, n, rho) + (rest[0] if rest else 0.0)   # + prior variance of pairs without data (D3)
+        if tot <= 0:
             out.append(None)
         else:
-            out.append(normal_cdf(m / math.sqrt(inflate_variance(v, n, rho))))
+            out.append(normal_cdf(m / math.sqrt(tot)))
     return out
 
 
@@ -173,7 +181,7 @@ def pp_calibration(rec, w, rho, edges=(0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8
     psf = predict(rec, 'shrunk', w)
     pps = pp_values(rec, rho)
     buckets = [[0, 0.0, 0.0, 0.0, 0.0, 0.0] for _ in range(len(edges) - 1)]  # n, sumPP, sum y, sum p0, sum pf, sum var
-    for (idx, side, m, v, n), pp in zip(rec.champs, pps):
+    for (idx, side, m, v, n, *_), pp in zip(rec.champs, pps):
         if pp is None:
             continue
         y = rec.ys[idx]
@@ -286,13 +294,14 @@ def fit_rho_replication(ds, ds_hold, cfg, matches, grid=None, max_drafts=20000, 
                             continue
                         if a[1] is None or b[1] is None:
                             continue
-                        tau2 = ds.tau2_by_class.get(classify_relationship(role, prole, rel), ds.tau2_pooled)                             if cfg.tau == 'by_class' else ds.tau2_pooled
-                        se2 = delta_sampling_variance(a[0], a[2])
+                        cls = classify_relationship(role, prole, rel)
+                        tau2 = ds.tau2_by_class.get(cls, ds.tau2_pooled) if cfg.tau == 'by_class' else ds.tau2_pooled
+                        se2 = delta_sampling_variance(a[0], a[2], cls)
                         k = tau2 / (tau2 + se2)
                         mA += k * a[1]
                         vA += k * se2
                         dB += b[1]
-                        vB += delta_sampling_variance(b[0], b[2])
+                        vB += delta_sampling_variance(b[0], b[2], cls)
                         n += 1
                 if n >= 2:
                     obs.append((dB - mA, vA + vB, n))
@@ -401,7 +410,7 @@ def run(ds, matches, configs, weight=0.5, weights=(0, 0.25, 0.5, 0.75, 1.0, 1.5,
                 ', '.join('%s=%.4f' % (k, math.sqrt(v)) for k, v in ds.tau2_by_class.items())))
         res = {'n': n, 'skipped': rec.skipped, 'variants': {}}
         blue_wr = sum(rec.ys) / n
-        variants = [('base', 'base'), ('raw', 'raw'), ('shrunk', 'shrunk')]
+        variants = [('base', 'base'), ('raw', 'raw'), ('shrunk', 'shrunk'), ('verdict', 'verdict')]
         base_ll = None
         for label, mode in variants:
             ps = predict(rec, mode, weight)
@@ -486,8 +495,11 @@ def main(argv=None):
     ap.add_argument('--matchups', help='local path or URL')
     ap.add_argument('--cache-dir', help='download cache (default ~/.cache/draftdiff_backtest)')
     ap.add_argument('--total-games', type=int, default=0, help='dataset total games (base-WR shrinkage only)')
-    ap.add_argument('--configs', default='baseline,current', help='comma list of: baseline,perrel,current,current_baseshrink')
-    ap.add_argument('--min-games', type=int, default=300)
+    ap.add_argument('--configs', default='baseline,current', help='comma list of: baseline,perrel,v14,current,current_noref')
+    ap.add_argument('--min-games', type=int, default=DEFAULT_MIN_GAMES, help='the app default is 50')
+    ap.add_argument('--ref-r2', help="reference dataset for Borrow strength, e.g. days_30/emerald_plus for a current-patch target")
+    ap.add_argument('--ref-stats')
+    ap.add_argument('--ref-matchups')
     ap.add_argument('--rho', type=float, default=PP_DELTA_CORRELATION, help='rho used by the "current" configs')
     ap.add_argument('--rho-pp', type=float, default=None, help='override rho used in the PP calibration table')
     ap.add_argument('--weight', type=float, default=0.5, help='delta weight w in the team-level formula')
@@ -503,6 +515,10 @@ def main(argv=None):
     t0 = time.time()
     ds = load_dataset(a.champion_stats, a.matchups, a.r2, a.region, a.cache_dir, a.total_games)
     print('Dataset %s loaded: %d combos, %d matchup entries (%.0fs)' % (ds.name, len(ds.ratings), len(ds.matchups), time.time() - t0))
+    if a.ref_r2 or (a.ref_stats and a.ref_matchups):
+        ds_ref = load_dataset(a.ref_stats, a.ref_matchups, a.ref_r2, a.region, a.cache_dir)
+        rp = ds.attach_reference(ds_ref)
+        print('Reference prior: %s' % ('tau_dev %.4f from %d shared pairs' % (rp['tau_dev'], rp['n_shared']) if rp else 'too little overlap, not used'))
     ds_hold = None
     if a.holdout_r2 or (a.holdout_stats and a.holdout_matchups):
         ds_hold = load_dataset(a.holdout_stats, a.holdout_matchups, a.holdout_r2, a.region, a.cache_dir)

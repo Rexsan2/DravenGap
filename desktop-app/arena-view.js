@@ -21,8 +21,22 @@
 
     // A win rate with few games says little: pull it toward the average of its list by n / (n + SHRINK_K). Noise of a rate over n games
     // is about 50 / sqrt(n) points and real differences between augments, items or pairs are a few points, so a few hundred games
-    // are needed before a row counts fully. Used to sort, never to hide a number.
+    // are needed before a row counts fully: it has half weight at K = 300 games and 90% weight at 2,700. Used to sort, never to hide a number.
     const SHRINK_K = 300;
+    // B12: LoLalytics' Arena "pick" is picks per 1000 picks (the column adds up to 1000%), not a share of games. A lobby has 18 players
+    // (6 teams of 3), so a champion in x per 1000 picks is in x * 18 / 1000 percent of lobbies (Renata "4.41" = 7.9% of lobbies).
+    const PICKS_PER_LOBBY = 18;
+    const lobbyPct = pick => (pick == null ? null : pick * PICKS_PER_LOBBY / 10);
+    // X2: colour a "vs" difference with DD.evidence (Sidak-corrected over the rows of the list); noise from the row's games
+    const vsCls = (d, wr, games, nTests) => {
+        if (d == null) return '';
+        if (!(games > 0) || !DD.evidence) return deltaCls(d);
+        const p = Math.min(0.99, Math.max(0.01, wr / 100)), e = DD.evidence(d, 100 * Math.sqrt(p * (1 - p) / games), { nTests });
+        return e.dir > 0 ? 'pos' : e.dir < 0 ? 'neg' : 'flat';
+    };
+    // B7: the pair's synergy above an additive model of the two champions, in points: LoLalytics' normalised delta, which is
+    // together - (A + B - average); derived the same way from the pair's win rate for a saved page without it
+    const pairNorm = (p, a, b, avg) => (typeof p.ndelta === 'number' ? p.ndelta : (a != null && b != null && avg != null ? p.wr - (a + b - avg) : null));
     const shrink = (v, mean, n) => mean + (v - mean) * (n / (n + SHRINK_K));
     const LOW_GAMES = 30;          // rows under this (or under 1% of the champion's games) are dimmed
     const SHOW = 14;               // rows shown per list until "Show all"
@@ -136,7 +150,7 @@
     const inArenaCs = () => !!(S.cs && S.cs.inChampSelect && S.cs.isArena);
 
     // Champions you could still pick, best first. With a teammate who has picked: the estimated top-half rate of the pair
-    // (their rate + the candidate's rate) / 2 plus the pair's synergy delta, shrunk by its games. Without: the champion's own rate.
+    // their rate + the candidate's rate - the average rate, plus the pair's normalised synergy delta, shrunk by its games. Without: the champion's own rate.
     function mateInfo() {
         const d = S.cs; if (!d) return null;
         for (const m of d.mates || []) {
@@ -157,7 +171,10 @@
             const e = entry(cid); if (!e) continue;
             let syn = null;
             if (mate && mate.data) { const p = (mate.data.partners || []).find(x => x.id === cid); if (p) syn = p; }
-            const est = mate ? (e.wr + mate.entry.wr) / 2 + (syn ? shrink(syn.delta, 0, syn.games) : 0) : e.wr;
+            // pair estimate (B7): A + B - average + the normalised synergy counted by games / (games + K)
+            const avg = S.tier.avgWr != null ? S.tier.avgWr : 50;
+            const nd = syn ? pairNorm(syn, e.wr, mate && mate.entry.wr, avg) : null;
+            const est = mate ? e.wr + mate.entry.wr - avg + (nd != null ? shrink(nd, 0, syn.games) : 0) : e.wr;
             out.push({ e, syn, est });
         }
         out.sort((a, b) => b.est - a.est);
@@ -200,7 +217,7 @@
     }
 
     // ---- rendering: left panel ---------------------------------------------------------------------------------------------------
-    const COLS = [['rank', 'Tier'], ['wr', 'Top-half'], ['pick', 'Pick'], ['ban', 'Ban'], ['games', 'Games']];
+    const COLS = [['rank', 'Tier'], ['wr', 'Top-half'], ['pick', 'Pick'], ['ban', 'Ban idx'], ['games', 'Games']];
     function tags(cid) {
         const d = S.cs; if (!d || !(d.inChampSelect || d.inGame)) return '';
         let t = '';
@@ -214,7 +231,7 @@
             ${icon(e.cid)}
             <div class="arena-name">${esc(champName(e.cid))}<div class="arena-sub">${tags(e.cid)}<span class="arena-rk">#${e.rank}</span></div></div>
             <span class="arena-tier ${tierCls(e.tier)}">${esc(e.tier || '')}</span>
-            <span class="arena-wr">${fmt1(e.wr)}%</span><span class="arena-num">${fmt1(e.pick)}%</span><span class="arena-num">${fmt1(e.ban)}%</span><span class="arena-num">${fmtInt(e.games)}</span>
+            <span class="arena-wr">${fmt1(e.wr)}%</span><span class="arena-num" title="LoLalytics' pick index is ${fmt1(e.pick)} picks per 1000; about ${fmt1(lobbyPct(e.pick))}% of lobbies">${fmt1(lobbyPct(e.pick))}%</span><span class="arena-num" title="LoLalytics' ban index (bans per 1000 bans), not a % of games">${fmt1(e.ban)}</span><span class="arena-num">${fmtInt(e.games)}</span>
         </div>`;
     }
     function tierListHtml() {
@@ -241,7 +258,8 @@
         const p = mine && (mine.partners || []).find(x => x.id === mate.cid) || (mate.data && (mate.data.partners || []).find(x => x.id === d.mine));
         if (!p) return `<div class="arena-pair">No recorded games of ${esc(champName(d.mine))} with ${esc(champName(mate.cid))} yet (or the page is still loading).</div>`;
         const few = p.games < 100;
-        return `<div class="arena-pair">Together: <b>${fmt1(p.wr)}%</b> top-half over ${fmtInt(p.games)} games &middot; ${signed(p.delta)} against what the two do apart${few ? ' <span class="arena-stale">(few games: take it lightly)</span>' : ''}</div>`;
+        const nd = pairNorm(p, entry(d.mine) && entry(d.mine).wr, mate.entry.wr, S.tier && S.tier.avgWr);
+        return `<div class="arena-pair">Together: <b>${fmt1(p.wr)}%</b> top-half over ${fmtInt(p.games)} games &middot; ${signed(nd)} against what the two do apart${few ? ' <span class="arena-stale">(few games: take it lightly)</span>' : ''}</div>`;
     }
     function champSelectHtml() {
         const d = S.cs;
@@ -262,7 +280,7 @@
                     <span class="arena-tier ${tierCls(e.tier)}">${esc(e.tier || '')}</span><span class="arena-wr">${fmt1(e.wr)}%</span>
                     <span class="arena-est" title="${mate ? 'Estimated top-half rate of the pair' : ''}">${mate ? '~' + fmt1(s.est) + '%' : ''}</span></div>`;
             }).join('') : '<div class="arena-empty small">Nothing left to suggest (or the tier list is still loading).</div>'}</div>
-            ${mate ? `<div class="arena-note">The estimate is the two champions' average top-half rate plus how the pair did together, counted fully only after a few hundred games.</div>` : ''}`;
+            ${mate ? `<div class="arena-note">The estimate is the two champions' top-half rates added up minus the average rate, plus how the pair did above that, with half weight at 300 games together.</div>` : ''}`;
     }
     function renderLeft() {
         const el = root.querySelector('#arena-left'); if (!el) return;
@@ -300,7 +318,7 @@
         // average of its own group (its rarity for augments, the whole list for items) and sorted by that difference.
         const sum = {};
         for (const r of rows) { const g = r.rarity || ''; const a = sum[g] || (sum[g] = { w: 0, n: 0 }); a.w += r.wr * r.games; a.n += r.games; }
-        const meanOf = r => { const a = sum[r.rarity || '']; return a && a.n ? a.w / a.n : 50; };
+        const meanOf = r => (r.expected != null ? r.expected : (() => { const a = sum[r.rarity || '']; return a && a.n ? a.w / a.n : 50; })());
         const lowN = Math.max(LOW_GAMES, champGames * 0.01);
         const ranked = rows.map(r => { const m = meanOf(r); return { ...r, mean: m, score: shrink(r.wr, m, r.games) - m, low: r.games < lowN }; }).sort((a, b) => b.score - a.score);
         const shown = S.showAll[listKey] ? ranked : ranked.slice(0, SHOW);
@@ -309,7 +327,7 @@
             const d = r.wr - r.mean;
             return `<div class="arena-arow${r.low ? ' low' : ''}" title="${esc(r.name || '')}">${r.icon ? `<img class="arena-aug" src="${esc(r.icon)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">` : '<span class="arena-aug"></span>'}
                 <span class="arena-aname">${r.rarity ? `<i class="arena-rar r-${r.rarity}" title="${r.rarity}"></i>` : ''}${esc(r.name || ('#' + r.id))}${r.round ? `<small>round ~${r.round}</small>` : ''}</span>
-                <span class="arena-app">${fmt1(r.pick)}%</span><span class="arena-gm">${fmtInt(r.games)}</span><span class="arena-wr">${fmt1(r.wr)}%</span><span class="arena-delta ${deltaCls(d)}">${signed(d)}</span></div>`;
+                <span class="arena-app">${fmt1(r.pick)}%</span><span class="arena-gm">${fmtInt(r.games)}</span><span class="arena-wr">${fmt1(r.wr)}%</span><span class="arena-delta ${vsCls(d, r.wr, r.games, ranked.length)}">${signed(d)}</span></div>`;
         }).join('');
         const more = ranked.length > SHOW ? `<button class="arena-btn more" data-more="${listKey}">${S.showAll[listKey] ? 'Show fewer' : `Show all ${ranked.length}`}</button>` : '';
         return head + body + more;
@@ -318,10 +336,23 @@
     function augmentsHtml(c) {
         const g = c.header.games;
         const src = S.pickRound ? (c.augments.rounds[S.pickRound] || []) : (c.augments.all || []);
-        const rows = src.filter(a => S.rarity === 'all' || a.rarity === S.rarity).map(a => ({ id: a.id, name: a.name, icon: augIcon(a.id), wr: a.wr, pick: a.pick, games: a.games, rarity: a.rarity }));
+        // B10: "Any pick" mixes rounds whose averages differ by up to 14 points and augments are taken in different rounds, so each
+        // augment is compared with sum over rounds of (its share of games in the round) x (average of its rarity in that round)
+        const roundMean = {};
+        for (let r = 1; r <= 4; r++) for (const a of c.augments.rounds[r] || []) { const m = roundMean[a.rarity + r] || (roundMean[a.rarity + r] = { w: 0, n: 0 }); m.w += a.wr * a.games; m.n += a.games; }
+        const expectedFor = a => {
+            if (S.pickRound) return null;
+            let w = 0, n = 0;
+            for (let r = 1; r <= 4; r++) {
+                const own = (c.augments.rounds[r] || []).find(x => x.id === a.id), m = roundMean[a.rarity + r];
+                if (own && m && m.n) { w += own.games * (m.w / m.n); n += own.games; }
+            }
+            return n > 0 ? w / n : null;
+        };
+        const rows = src.filter(a => S.rarity === 'all' || a.rarity === S.rarity).map(a => ({ id: a.id, name: a.name, icon: augIcon(a.id), wr: a.wr, pick: a.pick, games: a.games, rarity: a.rarity, expected: expectedFor(a) }));
         const tabs = ['all', 'prismatic', 'gold', 'silver'].map(r => `<button class="arena-tab r-${r}${S.rarity === r ? ' on' : ''}" data-rarity="${r}">${r[0].toUpperCase() + r.slice(1)}</button>`).join('');
         const rounds = [0, 1, 2, 3, 4].map(n => `<option value="${n}"${S.pickRound === n ? ' selected' : ''}>${n ? ord(n) + ' pick' : 'Any pick'}</option>`).join('');
-        return `<h3>Augments ${DD.help ? DD.help('arena') : ''} <span class="arena-hint">sorted by top-half rate, small samples pulled toward the list average; dimmed = few games</span></h3>
+        return `<h3>Augments ${DD.help ? DD.help('arena') : ''} <span class="arena-hint">sorted by top-half rate, small samples pulled toward the list average (half weight at 300 games); dimmed = few games; "vs avg" is against the average of its rarity${S.pickRound ? '' : ' in the rounds it is taken in'}</span></h3>
             <div class="arena-tabs sm">${tabs}<select class="arena-sel" data-act="round" title="Which augment pick of the game">${rounds}</select></div>
             ${listHtml('aug' + S.rarity + S.pickRound, rows, g, { label: 'Augment', pickLabel: 'Taken' })}`;
     }
@@ -336,12 +367,14 @@
             ${listHtml('item' + t, rows, c.header.games, { label: 'Item', pickLabel: 'Bought' })}`;
     }
     function partnersHtml(c) {
-        const rows = (c.partners || []).filter(p => entry(p.id) || S.ddByKey.has(p.id)).map(p => ({ ...p, adj: shrink(p.delta, 0, p.games) })).filter(p => p.games >= 20).sort((a, b) => b.adj - a.adj).slice(0, 8);
+        const avg = S.tier && S.tier.avgWr != null ? S.tier.avgWr : c.avgWr;
+        const rows = (c.partners || []).filter(p => entry(p.id) || S.ddByKey.has(p.id)).map(p => { const nd = pairNorm(p, c.header.wr, entry(p.id) && entry(p.id).wr, avg); return { ...p, nd, adj: nd == null ? -Infinity : shrink(nd, 0, p.games) }; })
+            .filter(p => p.games >= 20 && p.nd != null).sort((a, b) => b.adj - a.adj).slice(0, 8);
         if (!rows.length) return '';
-        return `<h3>Best partners <span class="arena-hint">how the pair does compared with the two champions alone, small samples pulled toward zero</span></h3>
-            <div class="arena-listhead aug"><span>Partner</span><span class="h-app">Picked</span><span class="h-g">Games</span><span class="h-wr">Together</span><span class="h-d">vs apart</span></div>
+        return `<h3>Best partners <span class="arena-hint">how the pair does above what the two champions would do added together (LoLalytics' normalised synergy), small samples pulled toward zero (half weight at 300 games)</span></h3>
+            <div class="arena-listhead aug"><span>Partner</span><span class="h-app" title="LoLalytics' pair pick index">Pair pick</span><span class="h-g">Games together</span><span class="h-wr">Together</span><span class="h-d">vs apart</span></div>
             ${rows.map(p => `<div class="arena-arow part" data-cid="${p.id}">${icon(p.id, 'sm')}<span class="arena-aname">${esc(champName(p.id))}</span>
-                <span class="arena-app">${fmt1(p.pick)}%</span><span class="arena-gm">${fmtInt(p.games)}</span><span class="arena-wr">${fmt1(p.wr)}%</span><span class="arena-delta ${deltaCls(p.delta)}">${signed(p.delta)}</span></div>`).join('')}`;
+                <span class="arena-app">${fmt1(p.pick)}</span><span class="arena-gm">${fmtInt(p.games)}</span><span class="arena-wr">${fmt1(p.wr)}%</span><span class="arena-delta ${vsCls(p.nd, p.wr, p.games, rows.length)}">${signed(p.nd)}</span></div>`).join('')}`;
     }
     function renderBuild() {
         const el = root.querySelector('#arena-right'); if (!el) return;
@@ -357,11 +390,11 @@
         const h = c.header;
         let html = head;
         html += `<div class="dg-prov-row">${chip('arena-build', { title: 'Arena build', source: 'LoLalytics', url: c.url || `https://lolalytics.com/lol/${c.slug}/arena/build/`, rank: bracketLabel(S.bracket), period: `Patch ${c.patch || '?'}`,
-            games: h.games, fetchedAt: r.fetchedAt, stale: !!r.stale, rows: [['Champion', c.name], ['Pick rate', fmt1(h.pick) + '%'], ['Ban rate', fmt1(h.ban) + '%']],
+            games: h.games, fetchedAt: r.fetchedAt, stale: !!r.stale, rows: [['Champion', c.name], ['In lobbies', fmt1(lobbyPct(h.pick)) + '%'], ['Ban index', fmt1(h.ban) + ' (bans per 1000 bans)']],
             note: 'Fetched when the champion is opened; cached on this PC for about 6 hours.', onRefresh: async () => refreshMsg(await loadBuild(cid, true)) })}</div>`;
         html += placementsHtml(c);
-        // LoLalytics' pick and ban rates are scaled so all champions add up to 1000%, not "% of games": shown as LoLalytics' own rates
-        html += `<div class="arena-statline">Top-half rate <b>${fmt1(h.wr)}%</b> (finishing ${c.winPlaces === 1 ? '1st' : '1st to ' + ord(c.winPlaces)} of ${c.places.length}; average of all champions ${fmt1(c.avgWr)}%) &middot; average finish ${c.avgPlace == null ? '-' : fmt2(c.avgPlace)} &middot; pick rate ${fmt1(h.pick)}%, ban rate ${fmt1(h.ban)}% &middot; ${fmtInt(h.games)} games &middot; patch ${esc(c.patch || '?')}</div>`;
+        // LoLalytics' pick and ban values are scaled so all champions add up to 1000%: the pick is converted to % of lobbies, the ban stays an index (B12)
+        html += `<div class="arena-statline">Top-half rate <b>${fmt1(h.wr)}%</b> (finishing ${c.winPlaces === 1 ? '1st' : '1st to ' + ord(c.winPlaces)} of ${c.places.length}; average of all champions ${fmt1(c.avgWr)}%) &middot; average finish ${c.avgPlace == null ? '-' : fmt2(c.avgPlace)} &middot; in ${fmt1(lobbyPct(h.pick))}% of lobbies, ban index ${fmt1(h.ban)} &middot; ${fmtInt(h.games)} games &middot; patch ${esc(c.patch || '?')}</div>`;
         html += augmentsHtml(c) + itemsHtml(c) + partnersHtml(c);
         const refreshErr = r.stale && (r.error || failedRefresh.get(`champ-${e.slug}-${S.bracket}`));
         html += `<div class="arena-foot">Source: <a class="arena-link" target="_blank" rel="noopener" href="${esc(c.url || '')}">lolalytics.com Arena build</a>${S.augMeta ? ' &middot; augment icons from CommunityDragon' : ''} &middot; fetched ${ageText(r.fetchedAt)}${refreshErr ? ` (saved copy; could not refresh: ${esc(refreshErr)})` : r.stale ? ' (refreshing in background)' : ''}</div>`;

@@ -21,7 +21,7 @@
     const icon = (id, cls = 'fb-ico') => { const c = champ(id), v = DD.getLatestPatch && DD.getLatestPatch(); return c && v ? `<img class="${cls}" src="${DD.ddragonBase}/cdn/${v}/img/champion/${c.image.full}" alt="" onerror="this.style.visibility='hidden'">` : ''; };
     const pts = v => (v == null || !isFinite(v) ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}`);
     const pct = (v, d = 1) => (v == null || !isFinite(v) ? '–' : (v * 100).toFixed(d) + '%');
-    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${p > 0.995 ? '>99%' : p < 0.005 ? '<1%' : Math.round(p * 100) + '%'}</span>`);
+    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${DD.fmtPP(p)}</span>`);
     const help = k => (DD.help ? DD.help(k) : '');
 
     // ================================================================================================ back / forward
@@ -71,8 +71,15 @@
     }
     function back() { if (H.i > 0) { H.i--; paintNav(); apply(H.list[H.i]); } }
     function forward() { if (H.i < H.list.length - 1) { H.i++; paintNav(); apply(H.list[H.i]); } }
+    // ‹ › live in the header (left of the view title), so they are there on every view even when the flow bar is hidden
+    const hnav = document.createElement('div');
+    hnav.className = 'fb-nav hdr-nav';
+    hnav.innerHTML = '<button type="button" data-fb="back" aria-label="Back">‹</button><button type="button" data-fb="fwd" aria-label="Forward">›</button>';
+    const hdrLeft = document.querySelector('.header-left');
+    if (hdrLeft) hdrLeft.prepend(hnav); else bar.before(hnav);
+    hnav.addEventListener('click', e => { const b = e.target.closest('[data-fb]'); if (b && b.dataset.fb === 'back') back(); else if (b && b.dataset.fb === 'fwd') forward(); });
     function paintNav() {
-        const b = bar.querySelector('[data-fb="back"]'), f = bar.querySelector('[data-fb="fwd"]');
+        const b = hnav.querySelector('[data-fb="back"]'), f = hnav.querySelector('[data-fb="fwd"]');
         const label = e => (e ? `${({ draft: 'Draft', profile: 'Profile', aram: 'ARAM Mayhem', arena: 'Arena', builds: 'Builds', champion: 'Champion page', tierlist: 'Tier list', scout: 'Multi-search', dodgeball: 'Dodgeball' })[e.view] || e.view}${e.ctx && (e.ctx.champ || e.ctx.champion) ? ': ' + nameOf(e.ctx.champ || e.ctx.champion) : ''}` : '');
         if (b) { b.disabled = H.i <= 0; b.title = H.i > 0 ? `Back to ${label(H.list[H.i - 1])} (Alt+←)` : 'Back (Alt+←)'; }
         if (f) { f.disabled = H.i >= H.list.length - 1; f.title = H.i < H.list.length - 1 ? `Forward to ${label(H.list[H.i + 1])} (Alt+→)` : 'Forward (Alt+→)'; }
@@ -241,7 +248,7 @@
         if (step === 'game') return ['live', c.pick ? 'plan' : null, c.pick ? 'build' : null, 'mini'].filter(Boolean);
         if (step === 'review') return ['review', 'tier'];
         if (step === 'lobby') return ['scout', 'tier'];
-        return ['tier', 'multi'];
+        return [];   // not in a game: nothing to suggest (Tier list / Multi-search are in the sidebar)
     }
     // exactly one filled (primary) action per step; the rest are quiet text buttons
     function primaryOf(step, keys) {
@@ -290,8 +297,10 @@
         };
         const low = keys.filter(k => LOW.has(k) && k !== main);
         const stepper = STEPS.map(([k, label], i) => `${i ? `<i class="fb-line${i <= idx ? ' done' : ''}"></i>` : ''}<button type="button" class="fb-step${i === idx ? ' now' : i < idx ? ' done' : ''}" data-fb-step="${k}" title="${esc(STEP_TITLE[k])}"><i class="fb-dot"></i><span class="fb-sl">${label}</span></button>`).join('');
-        bar.innerHTML = `<div class="fb-nav"><button type="button" data-fb="back" aria-label="Back">‹</button><button type="button" data-fb="fwd" aria-label="Forward">›</button></div><i class="fb-div"></i>
-            <div class="fb-steps">${stepper}</div><i class="fb-div"></i>
+        // idle (no game step): a compact bar; without the League client it says nothing at all, so it is hidden
+        bar.classList.toggle('fb-idle', !step);
+        bar.classList.toggle('fb-off', !step && !F.lcu && !F.msg);
+        bar.innerHTML = `<div class="fb-steps">${stepper}</div><i class="fb-div"></i>
             <div class="fb-ctx">${ctxHtml(step)}</div>
             <div class="fb-acts">${keys.filter(k => k !== main).map(btn).join('')}${low.length ? `<button type="button" class="fb-act fb-more${F.moreOpen ? ' on' : ''}" data-fb="more" title="More: ${esc(low.map(k => ACT[k]()[0]).join(', '))}" aria-label="More">${ICO.more}</button>` : ''}${main ? btn(main) : ''}</div>
             <button type="button" class="fb-session" data-fb="session" title="Today's games (from the League client)">${sessionHtml()}</button>
@@ -339,12 +348,15 @@
         const cell = (label, value, sub) => `<div class="fb-cell"><span>${label}</span><b>${value}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
         let h = `<div class="fb-plan-h">${icon(p.champion, 'fb-ico lg')}<div><b>${esc(p.name)}</b> ${esc(LANE[p.lane] || p.lane)}${p.opponent ? ` vs ${icon(p.opponent)}<b>${esc(p.oppName)}</b>` : ''} <span class="fb-m">· ${esc(p.label)}</span></div>
             <button type="button" class="fb-x" data-fb="plan-close" aria-label="Close the game plan">&times;</button></div><div class="fb-cells">`;
-        h += cell(`Exp WR ${help('exp-wr')}`, `<span class="${p.expWr >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(p.expWr)}</span>`, p.expSd != null ? `± ${(p.expSd * 100).toFixed(1)} · above 50%: ${Math.round((p.p50 || 0) * 100)}%` : '');
-        h += p.opponent ? cell(`Lane vs ${esc(p.oppName)} ${help('shrunk-delta')}`, le ? `<span class="${le.mean >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(le.mean)}</span>` : '–', le ? `± ${(le.sd * 100).toFixed(1)} · PP ${pp(le.pp)} · ${Math.round(le.games).toLocaleString()} games` : 'not enough games')
+        // green / red and "above average" are measured from the role's average win rate (p.ref, ~51.7% in Emerald+), not from 50% (D1)
+        const ref = p.ref == null ? 0.5 : p.ref, pAvg = p.pAvg != null ? p.pAvg : p.p50;
+        h += cell(`Exp WR ${help('exp-wr')}`, `<span class="${p.expWr >= ref ? 'delta-pos' : 'delta-neg'}">${pct(p.expWr)}</span>`, p.expSd != null ? `± ${(p.expSd * 100).toFixed(1)} (1 SD) · above the ${esc(LANE[p.lane] || 'role')} average (${pct(ref)}): ${pp(pAvg)}` : '');
+        h += p.opponent ? cell(`Lane vs ${esc(p.oppName)} ${help('shrunk-delta')}`, le ? `<span class="${le.mean >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(le.mean)}</span>` : '–', le ? `± ${(le.sd * 100).toFixed(1)} (1 SD) · PP ${pp(le.pp)} · ${Math.round(le.games).toLocaleString()} games` : 'not enough games')
             : cell('Lane opponent', 'not picked yet', p.blind ? `expected lane effect ${pts(p.blind.ev)}` : '');
-        h += p.verdict ? cell(`Draft ${help('verdict')}`, `<span class="${Math.abs(p.verdict.wr - 0.5) < 0.02 ? '' : p.verdict.wr > 0.5 ? 'delta-pos' : 'delta-neg'}">${Math.abs(p.verdict.wr - 0.5) < 0.02 ? 'Even' : pct(p.verdict.wr)}</span>`, `your team${p.verdict.complete ? '' : ` · ${p.teams.my}v${p.teams.enemy} picked`}`) : '';
+        // a partial board is only "so far": the empty slots are counted as average picks
+        h += p.verdict ? cell(`Draft${p.verdict.complete ? '' : ' so far'} ${help('verdict')}`, `<span class="${Math.abs(p.verdict.wr - 0.5) < 0.02 ? '' : p.verdict.wr > 0.5 ? 'delta-pos' : 'delta-neg'}">${Math.abs(p.verdict.wr - 0.5) < 0.02 ? 'Even' : pct(p.verdict.wr)}</span>`, `your team${p.verdict.complete ? '' : ` · ${p.teams.my}v${p.teams.enemy} picked`}`) : '';
         h += cell(`You on ${esc(p.name)} ${help('you')}`, p.you && p.you.offset != null ? `<span class="${p.you.offset >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(p.you.offset)}</span>` : '–',
-            `${p.you ? `${p.you.games} game${p.you.games === 1 ? '' : 's'} (client history)` : 'no games yet'}${vs ? ` · vs ${esc(p.oppName)}: ${vs.w}-${vs.g - vs.w}` : ''}${mine && mine.games ? ` · Profile: ${mine.w}-${mine.games - mine.w}` : ''}`);
+            `${p.you ? `vs your other champions · ${p.you.games} game${p.you.games === 1 ? '' : 's'} (client history, Summoner's Rift queues)` : 'no games yet'}${vs ? ` · vs ${esc(p.oppName)}: ${vs.w}-${vs.g - vs.w}` : ''}${mine && mine.games ? ` · Profile, all modes and seasons: ${mine.w}-${mine.games - mine.w}` : ''}`);
         h += '</div>';
         if (p.vsItems && p.vsItems.length) h += `<div class="fb-row"><span class="fb-m">Best items vs ${esc(p.oppName)}:</span> ${p.vsItems.map(i => `<span class="fb-item" title="${esc(i.name)}"><img src="${esc(i.img)}" alt="" onerror="this.style.visibility='hidden'"><em class="${i.wpa >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(i.wpa)}</em></span>`).join('')}</div>`;
         else if (p.opponent) h += `<div class="fb-row fb-m">Items against ${esc(p.oppName)}: open <button type="button" class="link-btn" data-fb-act="build">Build vs ${esc(p.oppName)}</button> (downloads that matchup on demand).</div>`;

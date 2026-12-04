@@ -45,8 +45,11 @@
         const early = span(l => ['<15', '15-20', '20-25'].includes(l)), late = span(l => ['35-40', '40+'].includes(l));
         const diff = early && late ? late.wr - early.wr : 0;
         const seDiff = early && late ? Math.sqrt(early.wr * (100 - early.wr) / early.n + late.wr * (100 - late.wr) / late.n) : Infinity;
-        const verdict = early && late && Math.abs(diff) >= 1.5 && Math.abs(diff) > 1.96 * seDiff
-            ? `${diff > 0 ? 'Stronger the longer the game goes' : 'Stronger in short games'}: ${late.wr.toFixed(1)}% after 35 minutes against ${early.wr.toFixed(1)}% before 25.`
+        // game length follows the outcome, so this words the record, not a cause (B14); "real" is DD.evidence (the one two-sided rule)
+        // with the 1.5-point minimum
+        const real = early && late && (DD.evidence ? DD.evidence(diff, seDiff, { minDiff: 1.5 }).real : Math.abs(diff) >= 1.5 && Math.abs(diff) > 1.96 * seDiff);
+        const verdict = real
+            ? `${diff > 0 ? 'Wins more of its long games than its short ones' : 'Wins more of its short games than its long ones'}: ${late.wr.toFixed(1)}% after 35 minutes against ${early.wr.toFixed(1)}% before 25.`
             : 'No clear difference between short and long games.';
         const ht = wr => Math.max(3, Math.min(60, 30 + (wr - 50) * 4));   // 50% = half height, +-7.5 pts = full / empty
         const bars = L.map(b => {

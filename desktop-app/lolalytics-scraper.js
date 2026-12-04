@@ -21,6 +21,8 @@ const HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36'
 };
 const CONCURRENCY = 4;
+// The same threshold as the bucket scraper (scripts/scrape_lolalytics.py, aligned 2026-11-06, maths audit T12), so pooled periods
+// that mix local and bucket patches have the same synergy coverage.
 const MIN_GAMES_FOR_TEAM_DATA = 100;
 // Pause before every request, and the back-off after a failed attempt (x1, x2, x3). An object so tests can shorten them.
 const timing = { requestDelayMs: 150, backoffMs: 2000 };
@@ -132,7 +134,7 @@ async function fetchChampionRole(champion, role, period, rank, signal) {
     // failed: its synergies could not be read (the matchups are kept)
     return {
         champion, role: role.toUpperCase(),
-        enemyData: { header: { n: header.n, wr: header.wr, pr: header.pr }, enemy: enemyData.enemy },
+        enemyData: { header: { n: header.n, wr: header.wr, pr: header.pr, patch: header.patch }, enemy: enemyData.enemy },
         teamData: teamData && teamData.team ? { team: teamData.team } : null,
         failed: teamFailed
     };
@@ -142,6 +144,7 @@ async function fetchChampionRole(champion, role, period, rank, signal) {
 function buildDataset(results, idToName) {
     const rolesByChampion = new Map();
     const matchups = {};
+    const patchVotes = {};
     let headerGames = 0;
 
     const addMatchups = (p1, p1Role, byRole, relationship) => {
@@ -165,6 +168,8 @@ function buildDataset(results, idToName) {
         if (!r || !r.enemyData || typeof r.enemyData !== 'object') continue;
         const header = r.enemyData.header || {};
         headerGames += header.n || 0;
+        // a patch label string ('16.20'; a number would have lost its trailing zero)
+        if (typeof header.patch === 'string' && /^\d+\.\d+$/.test(header.patch)) patchVotes[header.patch] = (patchVotes[header.patch] || 0) + 1;
         if (!rolesByChampion.has(r.champion)) rolesByChampion.set(r.champion, []);
         rolesByChampion.get(r.champion).push({ role: r.role, win_rate: (header.wr || 0) / 100, pick_rate: (header.pr || 0) / 100, games: header.n || 0 });
         addMatchups(r.champion, r.role, r.enemyData.enemy, 'enemy');
@@ -181,8 +186,11 @@ function buildDataset(results, idToName) {
             });
         }
     }
+    // dataPatch: the patch LoLalytics says the pages hold (header.patch, the most common one), which can differ from the patch asked
+    // for when it has no data for that patch yet (maths audit T8); null when the pages don't say
+    const dataPatch = Object.entries(patchVotes).sort((a, b) => b[1] - a[1])[0];
     // Each game has 10 players, each counted once in some champion/role header
-    return { statsList, matchups, totalGames: Math.floor(headerGames / 10) };
+    return { statsList, matchups, totalGames: Math.floor(headerGames / 10), dataPatch: dataPatch ? dataPatch[0] : null };
 }
 
 // Scrapes one dataset. period: a patch label ('16.15') or a day window ('7', '14').
@@ -213,7 +221,7 @@ async function scrapeDataset({ period, rank, signal, onProgress = () => {}, cham
         gzip(Buffer.from(JSON.stringify(dataset.statsList))),
         gzip(Buffer.from(JSON.stringify(dataset.matchups)))
     ]);
-    return { statsGz, matchupsGz, totalGames: dataset.totalGames, combos: dataset.statsList.length, matchupCount: Object.keys(dataset.matchups).length, failed, requested: combos.length };
+    return { statsGz, matchupsGz, totalGames: dataset.totalGames, combos: dataset.statsList.length, matchupCount: Object.keys(dataset.matchups).length, failed, requested: combos.length, dataPatch: dataset.dataPatch };
 }
 
 // The newest patch LoLalytics has data for: every page shows it ("Patch 16.20" in the header, and in its element keys

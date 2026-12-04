@@ -11,7 +11,7 @@
 //   gameId, so records from both sources de-duplicate in the shared history store.
 
 const https = require('https');
-const { mapPositionString, SR_QUEUES } = require('./lcu-history');
+const { mapPositionString, SR_QUEUES, patchOf } = require('./lcu-history');
 
 const ROUTING = {
     americas: ['NA1', 'BR1', 'LA1', 'LA2'],
@@ -53,6 +53,7 @@ function matchToGame(match, puuid) {
         role: mapPositionString(me.teamPosition || me.individualPosition),
         win: me.win,
         creation: info.gameCreation || null,
+        patch: patchOf(info.gameVersion),
         source: 'riot'
     };
 }

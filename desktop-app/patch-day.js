@@ -1,7 +1,9 @@
 // Patch day: the first time DravenGap runs on a new patch, one card with what the patch did to YOUR champions (My pool, else the
 // champions you play most): buffed / nerfed / adjusted from Riot's notes (patch-notes.js) with the changes, and how each one's win
-// rate moved since the previous saved patch (the draft's patch trend). Shown once per patch (settings.patchDaySeen); it can be
-// opened again from Ctrl+K ("Patch changes for my champions").
+// rate moved since the previous saved patch (the draft's patch trend: this patch's own games against the previous patch's, each
+// against its role average). The trend is the one of the role YOU play the champion in most (your saved games, DD.myRoleGames;
+// maths audit V9), else its most-played role. Shown once per patch (settings.patchDaySeen); it can be opened again from Ctrl+K
+// ("Patch changes for my champions").
 (function () {
     'use strict';
     const DD = window.DD;
@@ -29,7 +31,9 @@
             let trend = null, role = null;
             try {
                 const d = DD.championData ? await DD.championData(id, null) : null;
-                role = d && d.role;
+                const mine = DD.myRoleGames ? DD.myRoleGames(id) : null;
+                const myRole = mine ? Object.entries(mine).filter(([r]) => d && d.roles && d.roles[r]).sort((a, b) => b[1] - a[1])[0] : null;
+                role = (myRole && myRole[0]) || (d && d.role);
                 const r = role && d.roles[role];
                 trend = r && r.trend;
             } catch (e) { /* no draft data */ }

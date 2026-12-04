@@ -228,7 +228,10 @@
             for (const t of d.team || []) add(t.championId, 'teammate');
         }
         for (const key of S.manual.keys()) add(key, 'manual');
-        return [...out.values()].sort((a, b) => b.entry.wr - a.entry.wr);
+        // B11: no game counts exist, so a win-rate order cannot be told from noise, and the site's tier / rank (its own score) often
+        // disagree with it (tier C at 53.9% above tier S at 49.8%). The site's rank orders the list; win rate breaks ties and fills in
+        // for champions without a rank. Both numbers are shown in each row.
+        return [...out.values()].sort((a, b) => (a.entry.rank != null ? a.entry.rank : Infinity) - (b.entry.rank != null ? b.entry.rank : Infinity) || b.entry.wr - a.entry.wr);
     }
 
     // ---- rendering ------------------------------------------------------------------------------------------------------
@@ -312,7 +315,7 @@
                 <button class="aram-tab${mode === 'avail' ? ' on' : ''}" data-aview="avail">Recommended picks (${avail.length})</button>
                 <button class="aram-tab${mode === 'all' ? ' on' : ''}" data-aview="all">Full tier list</button>
             </div>
-            <div class="aram-listhead"><span>${mode === 'avail' ? 'Available to you, best Mayhem win rate first' : 'All champions by Mayhem win rate'}</span><span class="h-tier">Tier</span><span class="h-wr">WR</span><span class="h-d">vs avg</span></div>
+            <div class="aram-listhead"><span>${mode === 'avail' ? 'Available to you, in arammayhem.com\'s rank order' : 'All champions by Mayhem win rate'}</span><span class="h-tier">Tier</span><span class="h-wr">WR</span><span class="h-d">vs avg</span></div>
             ${mode === 'all' ? `<input id="aram-search" class="aram-search" type="search" placeholder="Search champion (search to also add it by hand with +)" value="${esc(S.search)}">` : ''}
             ${mode === 'avail' ? `<input id="aram-search" class="aram-search" type="search" placeholder="Add a champion by hand..." value="${esc(S.search)}" list="aram-dl">${datalist()}` : ''}
             <div class="aram-list">${body}</div>`;
@@ -339,8 +342,14 @@
         const better = wrs.filter(w => w > mine.wr).length / wrs.length;
         const bench = (d.bench || []).map(entryByKey).filter(e => e && e.wr != null).sort((a, b) => b.wr - a.wr)[0];
         const rerolls = d.rerolls;
-        // one rule before and after the bench opens: a reroll is worth it when your champion is half a point or more below an average reroll
-        const below = mine.wr < avg - 0.5;
+        // B11: one threshold (T points) for both moves, applied to the gain over keeping your champion. A reroll is worth the average
+        // of all champions, a swap is worth the bench champion's rate, so the bench is effectively compared with max(yours, average
+        // reroll) and the better of the two moves wins. T = 1 point: the site publishes no game counts, so smaller gaps are noise.
+        const T = 1;
+        const gainSwap = bench ? bench.wr - mine.wr : -Infinity;
+        const gainReroll = rerolls === 0 ? -Infinity : avg - mine.wr;   // rerolls unknown (null) counts as possible
+        const sub = `${esc(mine.name)} ${fmt2(mine.wr)}% · average reroll ${fmt2(avg)}%${bench ? ` · best bench ${esc(bench.name)} ${fmt2(bench.wr)}%` : ''}${rerolls != null ? ` · rerolls left: ${rerolls}` : ''}`;
+        const below = mine.wr < avg - T;
         let verdict, cls;
         if (!(d.bench && d.bench.length)) {   // the bench has not opened yet: only your own champion against an average reroll
             if (!below) { verdict = `Bench opens soon: keep <b>${esc(mine.name)}</b>, only ${Math.round(better * 100)}% of rerolls would be better`; cls = 'ok'; }
@@ -349,13 +358,13 @@
             return { cls, text: verdict.replace(/<[^>]+>/g, ''), html: `<div class="aram-advice ${cls}"><div class="aram-advice-main">${verdict}</div>
                 <div class="aram-advice-sub">${esc(mine.name)} ${fmt2(mine.wr)}% · average reroll ${fmt2(avg)}%${rerolls != null ? ` · rerolls left: ${rerolls}` : ''}</div></div>` };
         }
-        if (bench && bench.wr - mine.wr >= 1) { verdict = `Swap to <b>${esc(bench.name)}</b> from the bench (${signed(bench.wr - mine.wr)})`; cls = 'go'; }
-        else if (below && rerolls) { verdict = `Reroll: ${Math.round(better * 100)}% of rerolls give a higher win rate`; cls = 'go'; }
-        else if (below && rerolls == null) { verdict = `Reroll if you have one: ${Math.round(better * 100)}% of rerolls give a higher win rate (rerolls left unknown)`; cls = 'go'; }
+        if (gainSwap >= T && gainSwap >= gainReroll) { verdict = `Swap to <b>${esc(bench.name)}</b> from the bench (${signed(bench.wr - mine.wr)})`; cls = 'go'; }
+        else if (gainReroll >= T && rerolls) { verdict = `Reroll: ${Math.round(better * 100)}% of rerolls give a higher win rate`; cls = 'go'; }
+        else if (gainReroll >= T && rerolls == null) { verdict = `Reroll if you have one: ${Math.round(better * 100)}% of rerolls give a higher win rate (rerolls left unknown)`; cls = 'go'; }
         else if (below) { verdict = `Below an average reroll, but no rerolls left${bench ? ' and nothing better on the bench' : ''}`; cls = 'warn'; }
         else { verdict = `Keep ${esc(mine.name)}: only ${Math.round(better * 100)}% of rerolls would be better`; cls = 'ok'; }
         return { cls, text: verdict.replace(/<[^>]+>/g, ''), html: `<div class="aram-advice ${cls}"><div class="aram-advice-main">${verdict}</div>
-            <div class="aram-advice-sub">${esc(mine.name)} ${fmt2(mine.wr)}% · average reroll ${fmt2(avg)}%${bench ? ` · best bench ${esc(bench.name)} ${fmt2(bench.wr)}%` : ''}${rerolls != null ? ` · rerolls left: ${rerolls}` : ''}</div></div>` };
+            <div class="aram-advice-sub">${sub}</div></div>` };
     }
     // Rows for the mini window (mini-feed.js): the champions you can play now, else the top of the tier list
     function miniData() {
@@ -422,10 +431,19 @@
     // ---- build panel ----------------------------------------------------------------------------------------------------
     function ageText(ts) { if (!ts) return ''; const m = Math.round((Date.now() - ts) / 60000); return m < 1 ? 'just now' : m < 90 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; }
 
+    // B8: "vs" is the difference from the games-weighted mean of the row's OWN list (later slots only hold games that reached that stage,
+    // so the champion's overall rate is the wrong yardstick), coloured only when it clears DD.evidence for the rows of that list (X2).
+    const vsCls = (d, wr, games, nTests) => {
+        if (d == null) return '';
+        if (!(games > 0) || !DD.evidence) return deltaCls(d);
+        const p = Math.min(0.99, Math.max(0.01, wr / 100)), e = DD.evidence(d, 100 * Math.sqrt(p * (1 - p) / games), { nTests });
+        return e.dir > 0 ? 'pos' : e.dir < 0 ? 'neg' : 'flat';
+    };
+    const listMean = rows => { let w = 0, n = 0; for (const r of rows) if (r.wr != null && r.games > 0) { w += r.wr * r.games; n += r.games; } return n > 0 ? w / n : null; };
     function pickRateCell(p) { return p == null ? '' : `<span class="aram-pick">${fmt1(p)}% picked</span>`; }
-    function rateRow(items, pick, wr, base, extra, names) {
+    function rateRow(items, pick, wr, base, extra, names, games, nTests) {
         const d = base != null && wr != null ? wr - base : null;
-        return `<div class="aram-irow">${items}<span class="aram-iname">${esc(names || '')}</span><span class="aram-grow"></span>${extra || ''}${pickRateCell(pick)}<span class="aram-wr">${fmt2(wr)}%</span><span class="aram-delta ${deltaCls(d)}">${signed(d)}</span></div>`;
+        return `<div class="aram-irow">${items}<span class="aram-iname">${esc(names || '')}</span><span class="aram-grow"></span>${extra || ''}${pickRateCell(pick)}<span class="aram-wr">${fmt2(wr)}%</span><span class="aram-delta ${vsCls(d, wr, games, nTests)}"${d == null ? '' : ' title="Difference from the average of this list"'}>${signed(d)}</span></div>`;
     }
     // Items come ONLY from LoLalytics ARAM win rates (not arammayhem.com). A row is dimmed when it has few games; dimmed rows sink to the bottom.
     const LOW_GAMES_FRAC = 0.01, LOW_GAMES_MIN = 100;   // dimmed: under 1% of the champion's games (or under 100)
@@ -464,16 +482,16 @@
         }
         // Items: LoLalytics (regular ARAM) only
         const li = b.items && b.items.ok ? b.items.data : null;
-        html += `<h3>Items &mdash; LoLalytics ARAM win rates <span class="aram-hint">(all ARAM, last 30 days, all ranks) &middot; sorted by win rate; dimmed = few games</span></h3>`;
+        html += `<h3>Items &mdash; LoLalytics ARAM win rates <span class="aram-hint">(all ARAM, last 30 days, all ranks) &middot; sorted by win rate; dimmed = few games; &quot;vs&quot; compares an option with the average of its own list, so the core build, starters and spells (single rows) have none</span></h3>`;
         if (b.items && b.items.loading) html += '<div class="aram-empty small">Loading the LoLalytics build...</div>';
         else if (!li) html += `<div class="aram-empty small">LoLalytics build not available: ${esc((b.items && b.items.error) || 'unknown error')} <button class="aram-btn" data-act="retry-items">Retry</button></div>`;
         else {
             const gam = g => `<span class="aram-games">${fmtInt(g)} games</span>`;
             const lowGames = Math.max(LOW_GAMES_MIN, (li.games || 0) * LOW_GAMES_FRAC);
-            const optRows = (rows, name) => sortByWr(rows, lowGames).map(o => {
-                const row = rateRow(o.icon === false ? '<span class="aram-item"></span>' : itemIcon(o.id), o.pick, o.wr, li.wr, gam(o.games), name(o));
+            const optRows = (rows, name) => { const base = listMean(rows); return sortByWr(rows, lowGames).map(o => {
+                const row = rateRow(o.icon === false ? '<span class="aram-item"></span>' : itemIcon(o.id), o.pick, o.wr, base, gam(o.games), name(o), o.games, rows.length);
                 return o.low ? lowRow(row) : row;
-            }).join('');
+            }).join(''); };
             html += `<div class="dg-prov-row">${chip('aram-items', { title: 'ARAM items', short: 'LoLalytics ARAM', source: 'LoLalytics (regular ARAM)', url: li.url || `https://lolalytics.com/lol/${slug}/aram/build/`, rank: li.tierLabel || 'All ranks',
                 period: 'Last 30 days', games: li.games, fetchedAt: b.items.fetchedAt, stale: !!b.items.stale, note: 'Regular ARAM, not Mayhem: its win rates are not comparable with Mayhem win rates. Cached for about 6 hours.',
                 onRefresh: async () => refreshMsg(((await loadBuild(slug, true)) || {}).items) })}</div>`;
@@ -482,13 +500,13 @@
                 <button class="aram-btn" data-apply="items" title="Save these items as a 'DravenGap' item set for this champion on Howling Abyss (shown in the in-game shop)">Save item set</button>
                 ${li.spells && li.spells.ids && li.spells.ids.length === 2 ? `<button class="aram-btn" data-apply="spells" title="Set these summoner spells (champion select only)">Set spells</button>` : ''}
                 <span class="aram-apply-msg" id="aram-apply-msg">${esc(S.applyMsg && S.applyMsg.slug === slug ? S.applyMsg.text : '')}</span></div>`;
-            if (li.spells) html += `<div class="aram-isec"><h4>Summoner spells</h4>${rateRow(li.spells.ids.map((id, i) => spellIcon(id, li.spells.names[i])).join(''), null, li.spells.wr, li.wr, gam(li.spells.games), li.spells.names.join(' + '))}</div>`;
-            if (li.start) html += `<div class="aram-isec"><h4>Starting items</h4>${rateRow(li.start.items.map(x => itemIcon(x.id, x.count)).join(''), null, li.start.wr, li.wr, gam(li.start.games), li.start.items.map(x => item(x.id).name).join(' + '))}</div>`;
+            if (li.spells) html += `<div class="aram-isec"><h4>Summoner spells</h4>${rateRow(li.spells.ids.map((id, i) => spellIcon(id, li.spells.names[i])).join(''), null, li.spells.wr, null, gam(li.spells.games), li.spells.names.join(' + '))}</div>`;
+            if (li.start) html += `<div class="aram-isec"><h4>Starting items</h4>${rateRow(li.start.items.map(x => itemIcon(x.id, x.count)).join(''), null, li.start.wr, null, gam(li.start.games), li.start.items.map(x => item(x.id).name).join(' + '))}</div>`;
             if (li.boots && li.boots.length) {
                 const rows = li.boots.map(o => ({ ...o, icon: o.other ? false : true }));
                 html += `<div class="aram-isec"><h4>Boots</h4>${optRows(rows, o => o.other ? 'Other / no boots' : item(o.id).name)}</div>`;
             }
-            if (li.core) html += `<div class="aram-isec"><h4>Core build</h4>${rateRow(li.core.items.map(id => itemIcon(id)).join('<i class="aram-arrow">&rsaquo;</i>'), null, li.core.wr, li.wr, gam(li.core.games), li.core.items.map(id => item(id).name).join(' > '))}</div>`;
+            if (li.core) html += `<div class="aram-isec"><h4>Core build</h4>${rateRow(li.core.items.map(id => itemIcon(id)).join('<i class="aram-arrow">&rsaquo;</i>'), null, li.core.wr, null, gam(li.core.games), li.core.items.map(id => item(id).name).join(' > '))}</div>`;
             for (const slot of [4, 5, 6]) {
                 const opts = (li.slots && li.slots[slot]) || [];
                 if (opts.length) html += `<div class="aram-isec"><h4>Item ${slot} options</h4>${optRows(opts, o => item(o.id).name)}</div>`;

@@ -56,7 +56,72 @@ window.DDPatchNotes = (function () {
 
     // hover card
     let tip = null;
-    function tipHtml(id) {
+    // Items and runes (Builds): changes per patch by name (Riot's notes name them; patchnotes-parse.js), looked up by Data Dragon
+    // id or name. entities(patch) answers from memory (null = not read yet: it starts reading and calls onEntities when it can).
+    const entByPatch = new Map();    // patch -> { patch, items, runes, has }
+    const rawByPatch = new Map();    // patch -> Promise<raw patch:notes reply | null> (shared by get and getEntities)
+    let onEntities = () => {};
+    const normName = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    function indexEntities(patch, r) {
+        const idx = list => { const byName = new Map(), byId = new Map(); for (const e of Object.values(list || {})) { byName.set(normName(e.name), e); if (e.id) byId.set(Number(e.id), e); } return { byName, byId }; };
+        const ent = { patch, items: idx(r.items), runes: idx(r.runes), has: !!(r.items || r.runes) };
+        entByPatch.set(patch, ent);
+        return ent;
+    }
+    function fetchRaw(patch) {
+        if (!api || !patch) return Promise.resolve(null);
+        if (!rawByPatch.has(patch)) {
+            const forget = () => { rawByPatch.delete(patch); return null; };
+            rawByPatch.set(patch, api.invoke('patch:notes', { patch }).then(r => {
+                if (!(r && r.ok)) return forget();
+                const had = entByPatch.has(patch);
+                indexEntities(patch, r);
+                if (!had) onEntities(patch);
+                return r;
+            }, forget));
+        }
+        return rawByPatch.get(patch);
+    }
+    function entities(patch) {
+        if (!api || !patch) return null;
+        const c = entByPatch.get(patch);
+        if (c) return c;
+        fetchRaw(patch);
+        return null;
+    }
+    function getEntities(patch) {
+        if (!api || !patch) return Promise.resolve(null);
+        const c = entByPatch.get(patch);
+        if (c) return Promise.resolve(c);
+        return fetchRaw(patch).then(r => (r ? entByPatch.get(patch) || null : null));
+    }
+    // { kind, name, context, changes } for an item (type 'item') or rune ('rune') changed in `patch`, else null
+    function changeOf(type, patch, id, name) {
+        const e = entities(patch);
+        if (!e) return null;
+        const t = type === 'item' ? e.items : e.runes;
+        return (id != null && t.byId.get(Number(id))) || t.byName.get(normName(name)) || null;
+    }
+    // the ▲ / ▼ / = mark as HTML ('' when unchanged); hovering it shows the changes
+    function entityMark(type, patch, id, name) {
+        const c = changeOf(type, patch, id, name);
+        if (!c || !KIND[c.kind]) return '';
+        return `<span class="pn-mark pn-${c.kind}" data-pne="${esc(type + '|' + patch + '|' + (id != null ? id : '') + '|' + name)}" aria-label="${KIND[c.kind].label} in patch ${esc(patch)}">${KIND[c.kind].sym}</span>`;
+    }
+    function changeTip(c, patch) {
+        const k = KIND[c.kind];
+        const lines = c.changes.slice(0, 14).map(ch => {
+            const cls = ch.dir > 0 ? 'pn-up' : ch.dir < 0 ? 'pn-down' : '';
+            const what = ch.attr ? `<b>${esc(ch.attr)}</b>: ${esc(ch.before)} ⇒ ${esc(ch.after)}` : esc(ch.text);
+            return `<li class="${cls}">${ch.section ? `<span class="pn-sec">${esc(ch.section)}</span> ` : ''}${what}</li>`;
+        }).join('');
+        const more = c.changes.length > 14 ? `<li class="pn-sec">and ${c.changes.length - 14} more</li>` : '';
+        return `<h4 class="pn-${c.kind}">${k.sym} ${esc(c.name)}: ${k.label.toLowerCase()} in patch ${esc(patch)}</h4>` +
+            (c.context ? `<p class="pn-ctx">${esc(c.context)}</p>` : '') + (lines ? `<ul>${lines}${more}</ul>` : '') +
+            `<p class="pn-sec">From Riot's patch notes. Buff / nerf is read from the changes, so a mixed set counts as an adjustment.</p>`;
+    }
+    function tipHtml(id, pne) {
+        if (pne) { const [type, patch, eid, ...name] = pne.split('|'); const c = changeOf(type, patch, eid === '' ? null : eid, name.join('|')); return c ? changeTip(c, patch) : ''; }
         const c = info(id);
         if (!c) return '';
         const k = KIND[c.kind];
@@ -81,7 +146,7 @@ window.DDPatchNotes = (function () {
         const m = e.target.closest && e.target.closest('.pn-mark');
         if (!m) return;
         if (!tip) { tip = document.createElement('div'); tip.className = 'tooltip pn-tip'; document.body.appendChild(tip); }
-        tip.innerHTML = tipHtml(m.dataset.pn);
+        tip.innerHTML = tipHtml(m.dataset.pn, m.dataset.pne);
         tip.style.opacity = '1';
         place(e);
     });
@@ -91,16 +156,34 @@ window.DDPatchNotes = (function () {
     const start = () => new MutationObserver(muts => { if (notes && muts.some(m => m.addedNodes.length)) schedule(); }).observe(document.body, { childList: true, subtree: true });
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 
-    // Any patch's notes, for the Adaptive period: { championId: { kind, context, changes } }, or undefined when they can't be read
+    // Any patch's notes, for the Adaptive period and the patch trend: { championId: { kind, context, changes } }, or undefined when
+    // they can't be read. Champions the notes only name in the Items section (an item they build changed; maths audit T4 / T11) are
+    // added as { kind: 'adjust', items: true }: Adaptive then corrects their step with the adjustment prior instead of treating them
+    // as unchanged. The marks (▲ ▼ =) keep showing only the Champions section.
     const byPatch = new Map();
+    // champions named in the Items text: whole names, case-sensitive (same matcher as patchnotes-parse.js championsNamedIn)
+    function namedIn(text, list) {
+        const t = String(text || '');
+        if (!t) return [];
+        const rx = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return (list || []).filter(c => c && c.id && c.name && new RegExp(`(^|[^A-Za-z'])${rx(c.name)}(?![A-Za-z])`).test(t)).map(c => c.id);
+    }
+    function withItems(r) {
+        const out = Object.assign({}, r.champions);
+        const list = window.DD && window.DD.getChampions ? window.DD.getChampions() || [] : [];
+        const ids = new Set([...(r.itemChampions || []), ...namedIn(r.itemsText, list)]);
+        for (const id of ids) if (!out[id]) out[id] = { name: id, kind: 'adjust', items: true, context: 'Named in the Items section of the patch notes', changes: [] };
+        return out;
+    }
     function get(patch) {
         if (!api || !patch) return Promise.resolve(undefined);
         if (!byPatch.has(patch)) {
             const forget = () => { byPatch.delete(patch); return undefined; };
-            byPatch.set(patch, api.invoke('patch:notes', { patch }).then(r => (r && r.ok && r.champions ? r.champions : forget()), forget));
+            byPatch.set(patch, fetchRaw(patch).then(r => (r && r.champions ? withItems(r) : forget()), forget));
         }
         return byPatch.get(patch);
     }
 
-    return { load, get, info: id => info(id), patch: () => notes && notes.patch, url: () => notes && notes.url, all: () => (notes ? notes.champions : null) };
+    return { load, get, getEntities, info: id => info(id), patch: () => notes && notes.patch, url: () => notes && notes.url, all: () => (notes ? notes.champions : null),
+        entities, changeOf, entityMark, onEntities: fn => { onEntities = fn || (() => {}); } };
 })();

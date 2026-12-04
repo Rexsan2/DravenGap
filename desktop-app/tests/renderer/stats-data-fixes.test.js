@@ -78,7 +78,7 @@ let CS = null;   // the champion select session Live Tracking reads (null: none)
             return { rew: r.windows.get('Rew,TOP'), same: r.windows.get('Same,MIDDLE'), two, unknown: unknown === undefined ? 'undefined' : unknown, known }; })()`);
         R.ok('A2-F8 a rework in the unsaved 16.19 ends the window between 16.20 and 16.18 (win rate and pairs)', ad.rew && ad.rew.depth === 1 && ad.rew.pairDepth === 1, ad.rew);
         R.ok('A2-F8 an untouched champion keeps both parts', ad.same && ad.same.depth === 2 && ad.same.pairDepth === 2, ad.same);
-        R.ok('A2-F8 two buffs in one step add up (prior means and variances summed)', ad.two && ad.two.kind === 'buff' && Math.abs(ad.two.prior.m - 0.0138) < 1e-9 && Math.abs(ad.two.prior.sd - Math.sqrt(2) * 0.0077) < 1e-9, ad.two);
+        R.ok('A2-F8 two buffs in one step add up (prior means and variances summed)', ad.two && ad.two.kind === 'buff' && Math.abs(ad.two.prior.m - 0.0138) < 1e-9 && Math.abs(ad.two.prior.sd - Math.sqrt(2) * 0.0069) < 1e-9, ad.two); // buff sd 0.0069 since the T13 refit (was 0.0077)
         R.ok('A2-F8 a step with unreadable notes is "unknown", with readable ones "unchanged"', ad.unknown === 'undefined' && ad.known === null, ad);
 
         // ---------- records for the reload ----------

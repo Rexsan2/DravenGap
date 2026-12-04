@@ -46,6 +46,14 @@ const { start } = require('../lib/riot-stub');
     r = await call('duo-history', { owner: { puuid }, partner: { gameName: 'alpha', tagLine: 'euw' }, patches: ['x'] }); assert(r.ok && r.games === 45, 'a bad label is no filter');
     r = await call('played', { puuid, platform: 'EUW1', group: 'all', patches: ['99.99'] }); assert(r.ok && r.list.length === 0 && r.scanned === 0, 'played: nothing in another patch');
     r = await call('played', { puuid, platform: 'EUW1', group: 'all' }); assert(r.ok && r.list.some(x => x.name === 'Alpha') && r.scanned === 45, 'played: every game without a filter');
+    // Last N days (Premades): `since` keeps games that ended on or after it and ignores `patches`
+    const far = Date.now() + 10 * 864e5;
+    r = await call('duo-history', { owner: { puuid }, partner: { gameName: 'alpha', tagLine: 'euw' }, since: 1 }); assert(r.ok && r.games === 45, 'since in the past keeps every game');
+    r = await call('duo-history', { owner: { puuid }, partner: { gameName: 'alpha', tagLine: 'euw' }, since: far }); assert(r.ok && r.games === 0, 'since in the future keeps none');
+    r = await call('duo-history', { owner: { puuid }, partner: { gameName: 'alpha', tagLine: 'euw' }, since: 1, patches: ['99.99'] }); assert(r.ok && r.games === 45, 'since wins over patches');
+    r = await call('played', { puuid, platform: 'EUW1', group: 'all', since: far }); assert(r.ok && r.scanned === 0, 'played: since in the future');
+    r = await call('played', { puuid, platform: 'EUW1', group: 'all', since: 1, patches: ['99.99'] }); assert(r.ok && r.scanned === 45, 'played: since wins over patches (memo keyed by since)');
+    r = await call('group-history', { owner: { puuid }, partners: [{ gameName: 'alpha', tagLine: 'euw' }], since: far }); assert(r.ok && r.games === 0, 'group-history: since in the future');
     console.log('duo history ok');
     // several premades at once: games with ALL of them on your team (Foxtrot is always on the other team)
     r = await call('group-history', { owner: { puuid }, partners: [{ gameName: 'alpha', tagLine: 'euw' }] });

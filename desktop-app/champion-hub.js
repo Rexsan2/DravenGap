@@ -24,7 +24,10 @@
     const pct = (v, d = 1) => (v == null || !isFinite(v) ? '–' : (v * 100).toFixed(d) + '%');
     const pts = v => (v == null || !isFinite(v) ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}`);
     const sign = v => (v == null ? '' : v >= 0 ? 'delta-pos' : 'delta-neg');
-    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${p > 0.995 ? '>99%' : p < 0.005 ? '<1%' : Math.round(p * 100) + '%'}</span>`);
+    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${DD.fmtPP(p)}</span>`);
+    // green / red for a win rate: above / below the role's average in the dataset (~51.7% in Emerald+), not 50% (maths audit D1)
+    const refOf = () => { const r = S.data && S.data.roles && S.data.roles[S.role]; return r && r.ref != null ? r.ref : 0.5; };
+    const vsAvg = v => (v == null ? '' : v >= refOf() ? 'delta-pos' : 'delta-neg');
     const help = k => (DD.help ? DD.help(k) : '');
     const ico = (id, cls = 'ch-ico') => `<img class="${cls}" src="${esc(img(id))}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">`;
 
@@ -118,8 +121,8 @@
     // lane rows open the matchup page (this champion vs that one); ally rows open the ally's page
     const pairRow = (x, verb) => `<tr class="ch-click" ${verb === 'against' ? `data-vs="${esc(x.champion)}" data-hub-role="${esc(S.role || '')}" title="${esc(nameOf(S.champ))} vs ${esc(nameOf(x.champion))}: the matchup page (its picture: ${esc(nameOf(x.champion))}'s page)"` : `data-hub="${esc(x.champion)}" data-hub-role="${esc(x.role || '')}" title="${esc(nameOf(x.champion))}: open its page"`}>
         <td class="l">${ico(x.champion)}${esc(x.name)}</td><td>${pct(x.share, 1)}</td><td>${Math.round(x.games).toLocaleString()}</td>
-        <td class="${sign(x.mean)}"><b>${pts(x.mean)}</b> <span class="ch-muted">± ${(x.sd * 100).toFixed(1)}</span></td><td class="ch-muted">${pts(x.raw)}</td><td>${pp(x.pp)}</td>
-        <td class="${x.exp >= 0.5 ? 'delta-pos' : 'delta-neg'}" title="Your Exp WR ${verb} ${esc(x.name)} (nothing else in the draft)">${pct(x.exp)}</td></tr>`;
+        <td class="${sign(x.mean)}"><b>${pts(x.mean)}</b> <span class="ch-muted">± ${(x.sd * 100).toFixed(1)} (1 SD)</span></td><td class="ch-muted">${pts(x.raw)}</td><td>${pp(x.pp)}</td>
+        <td class="${vsAvg(x.exp)}" title="Your Exp WR ${verb} ${esc(x.name)} (nothing else in the draft); green = above the ${ROLE_LABEL[S.role]} average, ${pct(refOf())}">${pct(x.exp)}</td></tr>`;
     const pairHead = (who, verb) => `<thead><tr><th class="l">${who}</th><th title="How often it is played in that role">Played</th><th>Games</th><th>Adjusted Δ ${help('shrunk-delta')}</th><th title="Raw Delta 2 before the sample-size adjustment">Raw Δ</th><th>PP ${help('pp-draft')}</th><th title="Your Exp WR ${verb} it">Exp WR</th></tr></thead>`;
     const mini = (list, empty, lane = false) => list.length ? list.map(x => `<div class="ch-mini ch-click" ${lane ? `data-vs="${esc(x.champion)}" data-hub-role="${esc(S.role || '')}"` : `data-hub="${esc(x.champion)}" data-hub-role="${esc(x.role || '')}"`}>${ico(x.champion)}<span class="ch-mini-n">${esc(x.name)}</span><b class="${sign(x.mean)}">${pts(x.mean)}</b>${pp(x.pp)}</div>`).join('') : `<div class="ch-muted">${empty}</div>`;
 
@@ -133,9 +136,9 @@
         const y = d.you;
         let h = `<div class="ch-grid">
             <div class="ch-card"><div class="ch-card-h">${ROLE_LABEL[S.role]} ${help('base-wr')}</div>
-                <div class="ch-big ${me.wr >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(me.wr, 2)}</div><div class="ch-muted">base win rate (shrunk) ${me.sd != null ? '± ' + (me.sd * 100).toFixed(2) : ''}</div>
+                <div class="ch-big ${vsAvg(me.wr)}">${pct(me.wr, 2)}</div><div class="ch-muted">base win rate (shrunk) ${me.sd != null ? '± ' + (me.sd * 100).toFixed(2) + ' (1 SD)' : ''} · ${ROLE_LABEL[S.role]} average ${pct(me.ref == null ? 0.5 : me.ref, 1)}</div>
                 <div class="ch-kv"><span>Raw win rate</span><b>${pct(me.wrRaw, 2)}</b></div>
-                <div class="ch-kv"><span>Games</span><b>~${Math.round(me.games).toLocaleString()}</b></div>
+                <div class="ch-kv"><span>${d.combined ? 'Effective games' : 'Games'}</span><b>~${Math.round(me.games).toLocaleString()}</b></div>
                 <div class="ch-kv"><span>Pick rate</span><b>${pct(me.pick, 1)}</b></div>
                 <div class="ch-kv"><span>Played in this role</span><b>${pct(me.freq, 0)}</b></div>
                 ${tr ? `<div class="ch-kv"><span>vs patch ${esc(tr.prevPatch)} ${help('patch-trend')}</span><b class="${tr.flag ? sign(tr.d) : ''}">${pts(tr.d)}${tr.flag ? (tr.d > 0 ? ' ▲' : ' ▼') : ' (noise)'}</b></div>` : ''}
@@ -144,7 +147,7 @@
                 <div class="ch-card-h ch-gap">Worst into</div>${mini(worst, 'No losing matchup with enough games.', true)}<button class="link-btn" data-tab="matchups">All matchups ›</button></div>
             <div class="ch-card"><div class="ch-card-h">Best with <span class="ch-muted">allies, any role</span></div>${mini(allies, 'No positive synergy with enough games.')}<button class="link-btn" data-tab="synergies">All synergies ›</button></div>
             <div class="ch-card"><div class="ch-card-h">You ${help('you')}</div>${y ? `
-                ${y.offset != null ? `<div class="ch-big ${sign(y.offset)}">${pts(y.offset)}</div><div class="ch-muted">vs an average player, from ${y.games} game${y.games === 1 ? '' : 's'} (${y.wins}W ${y.games - y.wins}L)</div>` : '<div class="ch-muted">No games in your saved history.</div>'}
+                ${y.offset != null ? `<div class="ch-big ${sign(y.offset)}">${pts(y.offset)}</div><div class="ch-muted">vs your other champions, from ${y.games} game${y.games === 1 ? '' : 's'} (${y.wins}W ${y.games - y.wins}L)</div>` : '<div class="ch-muted">No games in your saved history.</div>'}
                 ${y.mastery ? `<div class="ch-kv"><span>Mastery</span><b>level ${y.mastery.level} · ${Number(y.mastery.points).toLocaleString()}</b></div>` : ''}`
                 : '<div class="ch-muted">Your stats load from the League client (or Settings &gt; Refresh my stats).</div>'}
                 <button class="link-btn" data-tab="mine">Your games on ${esc(nameOf(S.champ))} ›</button></div>
@@ -168,11 +171,11 @@
                 <button class="ch-btn" data-swap="1" title="The same matchup from ${esc(on)}'s side">Swap sides ⇄</button></div>
             <div class="ch-grid">
             <div class="ch-card"><div class="ch-card-h">Lane effect ${help('shrunk-delta')}</div>${v ? `
-                <div class="ch-big ${sign(v.mean)}">${pts(v.mean)}</div><div class="ch-muted">for ${esc(mn)}, adjusted for sample size ± ${(v.sd * 100).toFixed(1)}</div>
+                <div class="ch-big ${sign(v.mean)}">${pts(v.mean)}</div><div class="ch-muted">for ${esc(mn)}, adjusted for sample size ± ${(v.sd * 100).toFixed(1)} (1 SD)</div>
                 <div class="ch-kv"><span>Raw Δ</span><b>${pts(v.raw)}</b></div>
-                <div class="ch-kv"><span>Games</span><b>${Math.round(v.games).toLocaleString()}${v.low ? ' <span class="ch-muted">(below Min Games: little weight)</span>' : ''}</b></div>
+                <div class="ch-kv"><span>Games</span><b>${Math.round(v.games).toLocaleString()}${v.low ? ' <span class="ch-muted">(below Min Games: shown for information; the draft does not count this effect)</span>' : ''}</b></div>
                 <div class="ch-kv"><span>PP ${help('pp-draft')}</span><b>${pp(v.pp)}</b></div>
-                <div class="ch-kv"><span>${esc(mn)}'s Exp WR here</span><b class="${v.exp >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(v.exp)}</b></div>` : '<div class="ch-muted">No games of this matchup in the selected data.</div>'}</div>
+                <div class="ch-kv"><span>${esc(mn)}'s Exp WR here</span><b class="${vsAvg(v.exp)}">${pct(v.exp)}</b></div>` : '<div class="ch-muted">No games of this matchup in the selected data.</div>'}</div>
             <div class="ch-card"><div class="ch-card-h">The two champions</div>
                 <div class="ch-kv"><span>${esc(mn)} base WR</span><b>${pct(me.wr, 2)}</b></div>${change(S.champ)}
                 <div class="ch-kv"><span>${esc(on)} base WR</span><b>${d.vsBase ? pct(d.vsBase.wr, 2) : '–'}</b></div>${change(opp)}
@@ -233,13 +236,13 @@
         if (b.error) return `<div class="ch-empty">${esc(b.error)}</div>`;
         const open = `<button class="ch-btn" data-act="builds">${b.saved ? 'Open the full builds' : 'Download in Builds'} ›</button>`;
         if (!b.saved) return `<div class="ch-empty"><p>No Coachless data saved for ${esc(nameOf(S.champ))} ${ROLE_LABEL[S.role]} (${esc(rangeOf(b.patches) || 'this patch')}). It is downloaded on demand, one champion and role at a time, when you open it in Builds.</p>${open}</div>`;
-        const icon = (i, extra) => `<span class="ch-item" title="${esc(i.name)}${extra ? ' · ' + esc(extra) : ''}"><img src="${esc(i.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${i.wpa != null ? `<em class="${sign(i.wpa)}">${pts(i.wpa)}</em>` : ''}</span>`;
+        const icon = (i, extra) => `<span class="ch-item" title="${esc(i.name)}${i.rawWpa != null && i.wpa != null ? ` · WPA ${pts(i.wpa)} adjusted for sample size (raw ${pts(i.rawWpa)})` : ''}${extra ? ' · ' + esc(extra) : ''}"><img src="${esc(i.img)}" alt="" loading="lazy" onerror="this.style.visibility='hidden'">${i.wpa != null ? `<em class="${sign(i.wpa)}">${pts(i.wpa)}</em>` : ''}</span>`;
         return `<div class="ch-controls"><span>${Math.round(b.games).toLocaleString()} Emerald+ games · patch${b.patches.length > 1 ? 'es' : ''} ${esc(patchSpan(b))} · Coachless WPA ${help('wpa')}</span>${open}</div>
             <div class="ch-cols">${b.groups.map(g => `<div class="ch-card"><div class="ch-card-h">${esc(g.title)}</div><div class="ch-items">${g.items.map(i => icon(i)).join('')}</div></div>`).join('')}
-            ${b.keystone ? `<div class="ch-card"><div class="ch-card-h">Keystone</div><div class="ch-items">${icon(b.keystone, `taken in ${pct(b.keystone.pick, 0)} of games`)}</div><div class="ch-muted">${esc(b.keystone.name)}</div></div>` : ''}
-            ${b.spells.length ? `<div class="ch-card"><div class="ch-card-h">Summoner spells</div><div class="ch-items">${b.spells.map(s => icon({ ...s, wpa: null }, `taken in ${pct(s.pick, 0)} of games`)).join('')}</div></div>` : ''}</div>
+            ${b.keystone ? `<div class="ch-card"><div class="ch-card-h">Keystone <span class="ch-muted">${esc(b.keystoneBy || 'what Send to client applies: best adjusted WPA')}</span></div><div class="ch-items">${icon(b.keystone, `taken in ${pct(b.keystone.pick, 0)} of games`)}</div><div class="ch-muted">${esc(b.keystone.name)}</div></div>` : ''}
+            ${b.spells.length ? `<div class="ch-card"><div class="ch-card-h">Summoner spells <span class="ch-muted">${esc(b.spellsBy || 'what Send to client applies: Flash + best adjusted WPA')}</span></div><div class="ch-items">${b.spells.map(s => icon({ ...s, wpa: null }, `taken in ${pct(s.pick, 0)} of games`)).join('')}</div></div>` : ''}</div>
             ${coachingHtml()}
-            <p class="ch-note">Items by WPA adjusted for sample size (the Builds view's Recommended Item Set). WPA is in percentage points.</p>`;
+            <p class="ch-note">Items by WPA adjusted for sample size (the Builds view's Recommended Item Set). WPA is in percentage points.${b.sameAsApply ? '' : ' The keystone and spells shown here can differ from what "Apply runes" / "Set spells" send from the Builds view, which pick by their own rule.'}</p>`;
     }
 
     // ------------------------------------------------------------------------------------------------ My stats tab
@@ -272,13 +275,13 @@
         if (!m.ok) return `<div class="ch-empty">${esc(m.error || 'Could not read your games.')}</div>`;
         const who = m.acct ? `${esc(m.acct.gameName)}#${esc(m.acct.tagLine)}` : 'you';
         if (!m.games) return `<div class="ch-empty"><p>No games of ${who} on ${esc(nameOf(S.champ))} in the ${m.totalCached} games saved in Profile.</p><p class="ch-muted">Open Profile and use "Load season history" to save more of your games (needs a Riot API key).</p></div>`;
-        const kda = m.d ? (m.k + m.a) / m.d : null, n = m.games;
+        const kda = (m.k + m.a) / Math.max(m.d, 1), n = m.games; // one KDA convention across the app: (k+a)/max(d,1)
         const roles = Object.entries(m.roles).sort((a, b) => b[1] - a[1]).map(([p, g]) => `${ROLE_LABEL[POS_ROLE[p]] || 'other'} ${g}`).join(' · ');
         const ago = t => (DD.ago ? DD.ago(t) : new Date(t).toLocaleDateString());
         return `<div class="ch-grid">
             <div class="ch-card"><div class="ch-card-h">${who} on ${esc(nameOf(S.champ))}</div><div class="ch-big ${m.w / n >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(m.w / n, 0)}</div>
                 <div class="ch-muted">${m.w}W ${n - m.w}L in ${n} saved game${n === 1 ? '' : 's'}</div>
-                <div class="ch-kv"><span>KDA</span><b>${kda == null ? 'Perfect' : kda.toFixed(2)} <span class="ch-muted">${(m.k / n).toFixed(1)} / ${(m.d / n).toFixed(1)} / ${(m.a / n).toFixed(1)}</span></b></div>
+                <div class="ch-kv"><span>KDA</span><b>${kda.toFixed(2)} <span class="ch-muted">${(m.k / n).toFixed(1)} / ${(m.d / n).toFixed(1)} / ${(m.a / n).toFixed(1)}</span></b></div>
                 <div class="ch-kv"><span>CS / min</span><b>${m.mins ? (m.cs / m.mins).toFixed(1) : '–'}</b></div>
                 <div class="ch-kv"><span>Kill participation</span><b>${Math.round(m.kp / n)}%</b></div>
                 <div class="ch-kv"><span>DD Score ${help('dd-score')}</span><b>${m.score == null ? '–' : m.score.toFixed(1)} <span class="ch-muted">${m.mvp} MVP · ${m.ace} ACE</span></b></div>

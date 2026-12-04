@@ -50,7 +50,7 @@ const MEASURE = `(() => {
         ];
         const seen = {};
         for (const w of [1100, 1400, 1920]) {
-            h.w.setContentSize(w, 800); await h.sleep(500);
+            h.w.setContentSize(w, 800); await h.waitFor(`innerWidth === ${w}`, 5000); await h.sleep(150);
             for (const [name, code, step] of states) {
                 await h.ev(code + '; 1');
                 if (name === 'select') await h.waitFor(`DD.flow.state.st && DD.flow.state.st.pick === 'Ahri' && document.querySelector('[data-fb-act="send"]')`, 8000);
@@ -59,20 +59,20 @@ const MEASURE = `(() => {
                 seen[`${name}@${w}`] = m;
                 const fit = m.doc <= m.iw && m.body <= m.iw && m.barScroll <= m.barClient && !m.outside.length && !m.overlap;
                 R.ok(`${w}px ${name}: no horizontal overflow, nothing outside the bar or overlapping, height <= 40`, fit && m.h <= 40, m);
-                R.ok(`${w}px ${name}: exactly one primary action, steps ${step === 'null' ? 'all grey' : 'mark ' + step}`, m.main === 1
+                R.ok(`${w}px ${name}: ${step === 'null' ? 'no action (not in a game)' : 'exactly one primary action'}, steps ${step === 'null' ? 'all grey' : 'mark ' + step}`, m.main === (step === 'null' ? 0 : 1)
                     && (step === 'null' ? !/:now|:done/.test(m.steps) : new RegExp(step + ':now').test(m.steps)), { main: m.main, key: m.mainKey, steps: m.steps });
             }
         }
         // the primary action per step
-        R.ok('primary action per step: Tier list idle, Scout lobby, Review the game, Live game, Send to client',
-            seen['idle@1400'].mainKey === 'tier' && seen['lobby@1400'].mainKey === 'scout' && seen['review@1400'].mainKey === 'review' && seen['game@1400'].mainKey === 'live' && seen['select@1400'].mainKey === 'send',
+        R.ok('primary action per step: none idle, Scout lobby, Review the game, Live game, Send to client',
+            !seen['idle@1400'].mainKey && seen['idle@1400'].quiet.length === 0 && seen['lobby@1400'].mainKey === 'scout' && seen['review@1400'].mainKey === 'review' && seen['game@1400'].mainKey === 'live' && seen['select@1400'].mainKey === 'send',
             Object.fromEntries(Object.entries(seen).filter(([k]) => /@1400/.test(k)).map(([k, v]) => [k, v.mainKey])));
         // wide: labels; narrow: icons only and the quiet ones in the "..." menu
         R.ok('1920 px: text labels, no "..." menu, Tier list stays a quiet button on Review', await (async () => { await h.ev(`DD.flow.onPhase('EndOfGame'); 1`); await h.sleep(250); const m = await h.ev(MEASURE); return m.labelsShown >= 2 && !m.moreShown && m.quiet.includes('tier'); })());
-        h.w.setContentSize(1400, 800); await h.sleep(500);
+        h.w.setContentSize(1400, 800); await h.waitFor(`innerWidth === ${1400}`, 5000); await h.sleep(150);
         const m1400 = await h.ev(MEASURE);
         R.ok('1400 px (1296 px bar): labels kept, quiet buttons visible, no "..." menu', m1400.labelsShown >= 2 && !m1400.moreShown && m1400.quiet.includes('tier'), m1400);
-        h.w.setContentSize(1100, 800); await h.sleep(500);
+        h.w.setContentSize(1100, 800); await h.waitFor(`innerWidth === ${1100}`, 5000); await h.sleep(150);
         const m1100 = await h.ev(MEASURE);
         R.ok('1100 px: icons only, Tier list moved into the "..." menu', m1100.labelsShown === 0 && m1100.moreShown && !m1100.quiet.includes('tier'), m1100);
         // tighter than any of the three: the sidebar expanded at 1100, and a 800 px window (the busiest step)
@@ -82,10 +82,10 @@ const MEASURE = `(() => {
         const mWideSb = await h.ev(MEASURE);
         R.ok('1100 px with the sidebar expanded: still fits, one primary', mWideSb.doc <= mWideSb.iw && mWideSb.barScroll <= mWideSb.barClient && !mWideSb.outside.length && !mWideSb.overlap && mWideSb.h <= 40 && mWideSb.main === 1, mWideSb);
         await h.ev(`document.body.classList.add('sb-collapsed'); 1`);
-        h.w.setContentSize(800, 800); await h.sleep(500);
+        h.w.setContentSize(800, 800); await h.waitFor(`innerWidth === ${800}`, 5000); await h.sleep(150);
         const m800 = await h.ev(MEASURE);
         R.ok('800 px: still fits, one primary', m800.doc <= m800.iw && m800.barScroll <= m800.barClient && !m800.outside.length && !m800.overlap && m800.h <= 40 && m800.main === 1, m800);
-        h.w.setContentSize(1100, 800); await h.sleep(400);
+        h.w.setContentSize(1100, 800); await h.waitFor(`innerWidth === ${1100}`, 5000); await h.sleep(150);
         if (!wasCollapsed) await h.ev(`document.body.classList.remove('sb-collapsed'); 1`);
         await h.ev(`DD.flow.onPhase('EndOfGame'); 1`); await h.sleep(300);
         // the "..." menu works and keeps the hook
@@ -98,7 +98,7 @@ const MEASURE = `(() => {
 
         // review card: result colour, K/D/A, length; session chips and the dot strip
         await h.ev(`DD.flow.onPhase('EndOfGame'); 1`); await h.sleep(300);
-        h.w.setContentSize(1920, 800); await h.sleep(500);
+        h.w.setContentSize(1920, 800); await h.waitFor(`innerWidth === ${1920}`, 5000); await h.sleep(150);
         const card = await h.ev(`(() => { const c = document.querySelector('#flow-bar .fb-card'), res = c.querySelector('.fb-res'), kda = c.querySelector('.fb-kda');
             return { text: c.textContent.replace(/\\s+/g, ' ').trim(), res: res.textContent, resColor: getComputedStyle(res).color, kda: kda.textContent, tab: getComputedStyle(kda).fontVariantNumeric,
                 icon: c.querySelector('.fb-ico.lg') ? c.querySelector('.fb-ico.lg').getBoundingClientRect().width : 0 }; })()`);
@@ -106,7 +106,7 @@ const MEASURE = `(() => {
         const chips = await h.ev(`(() => { const s = document.querySelector('#flow-bar .fb-session'); const w = s.querySelector('.fb-chip b.w'), l = s.querySelector('.fb-chip b.l'), lp = s.querySelector('.fb-chip.lp');
             return { text: s.textContent.replace(/\\s+/g, ' ').trim(), w: w.textContent, wColor: getComputedStyle(w).color, l: l.textContent, lColor: getComputedStyle(l).color, lp: lp.textContent, lpCls: lp.className, dots: [...s.querySelectorAll('.fb-dots i')].map(i => i.className) }; })()`);
         R.ok('session chips: 1W blue, 1L red, +21 LP, one dot per game (oldest first)', chips.w === '1W' && chips.wColor === 'rgb(96, 165, 250)' && chips.l === '1L' && chips.lColor === 'rgb(239, 68, 68)' && chips.lp === '+21 LP' && /pos/.test(chips.lpCls) && JSON.stringify(chips.dots) === '["w","l"]' && /Today 1W 1L/.test(chips.text), chips);
-        R.ok('hooks kept: data-fb-step on 4 steps, back / forward, DD.history / DD.flow / DD.gamePlan / DD.sendAll', await h.ev(`document.querySelectorAll('#flow-bar [data-fb-step]').length === 4 && !!document.querySelector('#flow-bar [data-fb="back"]') && !!document.querySelector('#flow-bar [data-fb="fwd"]')
+        R.ok('hooks kept: data-fb-step on 4 steps, back / forward, DD.history / DD.flow / DD.gamePlan / DD.sendAll', await h.ev(`document.querySelectorAll('#flow-bar [data-fb-step]').length === 4 && !!document.querySelector('.header [data-fb="back"]') && !!document.querySelector('.header [data-fb="fwd"]')
             && typeof DD.history.back === 'function' && typeof DD.flow.onPhase === 'function' && typeof DD.gamePlan === 'function' && typeof DD.sendAll === 'function' && !!document.querySelector('#flow-bar [data-fb-act="review"]')`));
         // the step buttons still navigate: Review opens the Profile summary
         await h.ev(`document.querySelector('#flow-bar [data-fb-step="review"]').click(); 1`); await h.sleep(500);

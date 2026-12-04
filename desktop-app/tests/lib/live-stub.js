@@ -8,7 +8,7 @@ const CHAMPS = [[266, 'Aatrox'], [103, 'Ahri'], [84, 'Akali'], [12, 'Alistar'], 
 const puuidOf = n => ('P' + n).padEnd(78, 'x').replace(/[^A-Za-z0-9_-]/g, '_');
 const opuidOf = n => ('OPGG' + n).padEnd(80, 'z').replace(/[^A-Za-z0-9_-]/g, '_');
 const TIERS = [['EMERALD', 'II', 54, 120, 101, true], ['GOLD', 'I', 80, 240, 230, false], ['PLATINUM', 'III', 12, 60, 38, false], ['DIAMOND', 'IV', 33, 300, 280, false], ['SILVER', 'II', 70, 25, 15, false],
-    ['EMERALD', 'IV', 5, 90, 70, false], ['PLATINUM', 'I', 99, 150, 160, false], ['MASTER', 'I', 210, 400, 350, false], ['GOLD', 'III', 44, 18, 6, false], ['BRONZE', 'I', 9, 30, 34, false]];
+    ['EMERALD', 'IV', 5, 90, 70, false], ['PLATINUM', 'I', 99, 150, 160, false], ['MASTER', 'I', 210, 400, 350, false], ['GOLD', 'III', 44, 19, 5, false], ['BRONZE', 'I', 9, 30, 34, false]];
 const PERKS = [[8112, 8126, 8138, 8135, 8304, 8345, 5008, 5008, 5002, 8100, 8300], [8005, 9111, 9104, 8014, 8139, 8135, 5005, 5008, 5001, 8000, 8100], [8214, 8226, 8210, 8237, 8473, 8453, 5008, 5010, 5011, 8200, 8400],
     [9923, 8126, 8105, 8106, 8226, 8210, 5005, 5008, 5001, 8100, 8200], [8465, 8463, 8473, 8451, 8345, 8347, 5011, 5013, 5001, 8400, 8300]];
 

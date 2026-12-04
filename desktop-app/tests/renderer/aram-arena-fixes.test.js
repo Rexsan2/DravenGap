@@ -144,7 +144,8 @@ const ahri = P.parseChampionPage(fixture('arena/ahri_emerald.html'));
         await click('#arena-root [data-aview="tier"]');
         arenaCs = { connected: true, phase: 'ChampSelect', inChampSelect: true, queueId: 1750, queueName: 'Arena', isArena: true, mine: 103, mineLocked: true, mates: [], teamKnown: true, taken: [], banned: [], pickable: null };
         R.ok('Arena: Tier list chosen in the lobby, then a champion select opens on the champion select panel', await h.waitFor(`!!document.querySelector('#arena-root .arena-team')`, 6000));
-        R.ok('Arena build line: LoLalytics pick rate, not "% of games"', await h.waitFor(`(() => { const s = document.querySelector('#arena-root .arena-statline'); return !!s && /pick rate \\d/.test(s.textContent) && !/of games/.test(s.textContent); })()`, 8000),
+        // B12 (maths audit): LoLalytics' pick value (picks per 1000) is shown as % of lobbies and the ban value as an index, never "% of games"
+        R.ok('Arena build line: pick as % of lobbies, ban as an index, not "% of games"', await h.waitFor(`(() => { const s = document.querySelector('#arena-root .arena-statline'); return !!s && /in \\d+(\\.\\d)?% of lobbies, ban index \\d/.test(s.textContent) && !/of games/.test(s.textContent); })()`, 8000),
             await h.ev(`(document.querySelector('#arena-root .arena-statline') || {}).textContent`));
 
         // ---- D1-F19: the champion page's ARAM tab when the LoLalytics core build has no win rate

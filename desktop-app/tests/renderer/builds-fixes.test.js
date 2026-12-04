@@ -179,7 +179,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         // (for D2's hub footers) DD.buildsTables / DD.buildsSummary name the patches of the period with nothing saved for the champion
         const miss = await h.ev(`Promise.all([DD.buildsTables('Ahri', 'MIDDLE'), DD.buildsSummary('Ahri', 'MIDDLE'), DD.buildsTables('Leona', 'SUPPORT')]).then(([a, b, c]) => ({ a: a.missing, b: b.missing, c: c.missing }))`);
         R.ok('Last 2 patches: Ahri (only 16.20 saved) is missing 16.19 in buildsTables and buildsSummary; Leona misses nothing', JSON.stringify(miss) === '{"a":["16.19"],"b":["16.19"],"c":[]}', miss);
-        // detail tables saved long before the overview's last refresh are fetched again when a detail table (Components) is opened
+        // detail tables saved long before the overview's last refresh are fetched again, once, as soon as the champion opens
+        // (rune detail loads without a click), and not again when Components is opened
         await h.ev(`(() => { const s = document.getElementById('time-period-select'); s.value = 'patch'; return 1; })()`);
         await h.ev(`DD.openBuilds('Graves', 'JUNGLE'); 1`);
         await h.waitFor(`/Graves/.test(document.getElementById('builds-champ-input').value) && !!document.querySelector('#builds-body [data-bitype="components"]')`, 15000);
@@ -191,7 +192,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
         await h.ev(`document.querySelector('#builds-body [data-bitype="legendaries"]').click(); 1`); await h.sleep(200);
         await h.ev(`document.querySelector('#builds-body [data-bitype="components"]').click(); 1`); await h.sleep(800);
         const gravesAfter = detailCalls.filter(c => c.champion === 'Graves').length;
-        R.ok('3-day-old detail under a fresh overview: shown, and fetched again (once) when Components opens, not before', gravesBefore === 0 && gravesDetail === 1 && gravesAfter === 1, { gravesBefore, gravesDetail, gravesAfter });
+        R.ok('3-day-old detail under a fresh overview: shown, and fetched again once when the champion opens, not again for Components', gravesBefore === 1 && gravesDetail === 1 && gravesAfter === 1, { gravesBefore, gravesDetail, gravesAfter });
         await h.ev(`document.querySelector('#builds-body [data-bitype="legendaries"]').click(); 1`);
 
         // ---------- A3-F13: DD.sendAll keeps to 3 patches and waits for a download already running ----------

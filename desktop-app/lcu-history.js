@@ -25,6 +25,10 @@ function isSummonersRiftPvp(game) {
         !(game.queueId >= 800 && game.queueId < 900);
 }
 
+// '16.21.123.456' -> '16.21' (the patch a game was played on; '' when unknown). Every personal-history game carries `patch` and `queueId`
+// so the draft model can score it with the dataset of its own patch (maths audit P3 / P9).
+const patchOf = version => { const m = /^(\d+)\.(\d+)/.exec(String(version || '')); return m ? m[1] + '.' + m[2] : ''; };
+
 // Map the LCU timeline {lane, role} to the app's roles
 // (TOP / JUNGLE / MIDDLE / BOTTOM / SUPPORT).
 //
@@ -105,7 +109,8 @@ function extractGames(payload, summoner) {
             championId: p.championId,
             role,
             win,
-            creation: g.gameCreation || null
+            creation: g.gameCreation || null,
+            patch: patchOf(g.gameVersion)
         });
     }
     return out;
@@ -140,4 +145,4 @@ function mergeGameHistory(stored, fresh, max = MAX_STORED_GAMES) {
         .slice(0, max);
 }
 
-module.exports = { SR_QUEUES, isSummonersRiftPvp, mapLcuRole, mapPositionString, findLocalParticipant, extractGames, extractMastery, mergeGameHistory };
+module.exports = { patchOf, SR_QUEUES, isSummonersRiftPvp, mapLcuRole, mapPositionString, findLocalParticipant, extractGames, extractMastery, mergeGameHistory };

@@ -80,8 +80,9 @@ class Truth:
                 self.cache[canon] = 0.0
             else:
                 wr, d2, g = st
-                tau2 = self.ds.tau2_by_class.get(classify_relationship(canon[1], canon[3], rel), self.ds.tau2_pooled)
-                se2 = delta_sampling_variance(wr, g)
+                cls = classify_relationship(canon[1], canon[3], rel)
+                tau2 = self.ds.tau2_by_class.get(cls, self.ds.tau2_pooled)
+                se2 = delta_sampling_variance(wr, g, cls)
                 k = tau2 / (tau2 + se2)
                 d = d2 if d2 is not None else 0.0
                 # the reverse entry measures the same games (corr ~0.85-0.95 in real data): average the two views
@@ -119,7 +120,7 @@ def make_holdout(ds, truth, rng, rho_noise):
         pk = (key[0], key[1])
         if pk not in zb:
             zb[pk] = rng.gauss(0, 1)
-        sd = math.sqrt(delta_sampling_variance(wr, g))
+        sd = math.sqrt(delta_sampling_variance(wr, g, classify_relationship(key[1], key[3], key[4])))
         noise = sd * (math.sqrt(rho_noise) * zb[pk] + math.sqrt(1 - rho_noise) * rng.gauss(0, 1))
         mu[key] = (wr, truth.delta(*key) + noise, g)
     return Dataset(ds.stats_list, mu, ds.total_games, name='synthetic-holdout')
@@ -158,7 +159,7 @@ def main():
     ap.add_argument('--total-games', type=int, default=0, help='dataset total games (only for base-WR shrinkage)')
     ap.add_argument('--n', type=int, default=100000)
     ap.add_argument('--seed', type=int, default=1)
-    ap.add_argument('--min-games', type=int, default=300)
+    ap.add_argument('--min-games', type=int, default=50)
     ap.add_argument('--true-w', type=float, default=0.5, help='true weight of delta sums (model assumes 0.5)')
     ap.add_argument('--extra-noise', type=float, default=0.03, help='SD of unmodelled team-strength noise on P(win)')
     ap.add_argument('--true-rho', type=float, default=0.0, help='correlation between a pick\'s true deltas')

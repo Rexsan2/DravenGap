@@ -7,8 +7,13 @@
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const ppClass = p => (p == null ? '' : p >= 0.9 ? 'pp-high' : p >= 0.5 ? 'pp-mid' : 'pp-low');
     const pct = (v, d = 1) => (v == null ? '–' : (v * 100).toFixed(d) + '%');
+    // the mini window has no DD object: this is DD.fmtPP (glossary.js) written out, the one probability format ('<1%', '37%', '>99%')
+    const fmtPP = p => (p == null || !isFinite(p) ? '–' : p < 0.005 ? '<1%' : p > 0.995 ? '>99%' : Math.round(p * 100) + '%');
+    // Exp WR is green / red against the role's average win rate (r.ref, ~51.7% in Emerald+), not against 50%
+    const vsRef = (v, ref) => (v >= (ref == null ? 0.5 : ref) ? 'pos' : 'neg');
     let last = null;
 
+    // pAvg: P(Exp WR > the role's average), which colours the 95% range (the evidence scale of the rest of the app)
     function bar(wr, sd, p50) {
         if (wr == null || sd == null) return '';
         const x = v => Math.min(100, Math.max(0, (v - 0.4) / 0.2 * 100));
@@ -41,11 +46,11 @@
             $('head').innerHTML = '<span></span><span>Champion</span><span>Exp WR</span><span>PP</span>';
             // the decision card first: your best picks with the reason for each (Exp WR adjusted for your games on it)
             const card = Array.isArray(d.card) && d.card.length ? `<div class="cardh">Best for you</div>` + d.card.map(r => `<div class="row crow${r.alt ? ' alt' : ''}" data-id="${esc(r.id)}" title="${esc(r.name)}${r.alt ? ': outside your pool, clearly better here' : ''}"><img src="${esc(r.img)}" alt="">
-                <span class="cname"><b>${esc(r.name)}</b><em>${esc(r.why || '')}</em></span><span class="num ${r.wr >= 0.5 ? 'pos' : 'neg'}">${pct(r.wr)}</span></div>`).join('') + '<div class="cardh">All picks · Exp WR</div>' : '';
+                <span class="cname"><b>${esc(r.name)}</b><em>${esc(r.why || '')}</em></span><span class="num ${vsRef(r.wr, r.ref)}">${pct(r.wr)}</span></div>`).join('') + '<div class="cardh">All picks · Exp WR</div>' : '';
             $('list').innerHTML = card + rows.map(r => `<div class="row" data-id="${esc(r.id)}" title="${esc(r.tip || r.name)}"><img src="${esc(r.img)}" alt="">
                 <span class="name">${esc(r.name)}${r.flag ? '<span class="flag" title="Likely counters in this lane">⚠</span>' : ''}${r.trend ? `<small class="${r.trend === 'up' ? 'pos' : 'neg'}">${r.trend === 'up' ? '▲' : '▼'}</small>` : ''}</span>
-                <span class="num wr"><span class="${r.wr >= 0.5 ? 'pos' : 'neg'}">${pct(r.wr)}</span>${bar(r.wr, r.sd, r.p50)}</span>
-                <span class="num ${ppClass(r.pp)}">${r.pp == null ? '–' : r.pp > 0.999 ? '>99%' : pct(r.pp, 0)}</span></div>`).join('');
+                <span class="num wr"><span class="${vsRef(r.wr, r.ref)}">${pct(r.wr)}</span>${bar(r.wr, r.sd, r.pAvg != null ? r.pAvg : r.p50)}</span>
+                <span class="num ${ppClass(r.pp)}">${fmtPP(r.pp)}</span></div>`).join('');
         }
         stamp();
     }

@@ -50,6 +50,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   coachlessDetail: (req) => ipcRenderer.invoke('coachless-detail', req),
   coachlessChampion: (req) => ipcRenderer.invoke('coachless-champion', req),
   coachlessRateStatus: () => ipcRenderer.invoke('coachless-rate-status'),
+  coachlessRuneTree: (req) => ipcRenderer.invoke('coachless-rune-tree', req),
+  // Coachless premium sign-in (coachless-auth.js): status { signedIn, subscribed, expiresAt }, sign-in window, sign-out
+  coachlessAuthStatus: (refresh) => ipcRenderer.invoke('coachless-auth-status', !!refresh),
+  coachlessSignIn: () => ipcRenderer.invoke('coachless-sign-in'),
+  coachlessSignOut: () => ipcRenderer.invoke('coachless-sign-out'),
+  onCoachlessAuth: (callback) => { ipcRenderer.on('coachless-auth-changed', (event, st) => callback(st)); },
   onCoachlessEvent: (callback) => {
     for (const channel of ['coachless-progress', 'coachless-dataset', 'coachless-error', 'coachless-finished']) {
       ipcRenderer.on(channel, (event, payload) => callback(channel, payload));

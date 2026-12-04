@@ -8,20 +8,24 @@ const QUEUE_NAMES = {
     1700: 'Arena', 1710: 'Arena', 1750: 'Arena', // 1750 = "Arena 3x6" (CommunityDragon; missing from Riot's queues.json)
      1900: 'URF', 2400: 'ARAM Mayhem', 830: 'Co-op vs AI', 840: 'Co-op vs AI', 850: 'Co-op vs AI'
 };
-const { ddScores } = require('./profile-score');
+const { ddScores, SR_QUEUES } = require('./profile-score');   // SR_QUEUES: one list for the score and the queue tabs
 const MAYHEM_QUEUE = 2400; // queues.json: "Howling Abyss ARAM: Mayhem" (verified against static.developer.riotgames.com)
 // Summoner's Rift queues: CS, gold and vision per minute (and the DD Score's role expectations) only mean something here.
 // ARAM, Arena and the other modes keep their own numbers (the queue tabs) and never drag these averages.
-const SR_QUEUES = [400, 420, 430, 440, 480, 490, 700, 830, 840, 850, 1400];
+// Co-op vs AI (queue ids 800-899) is not Summoner's Rift PvP and is not in this list nor in "All" (maths audit P10).
+// SR_QUEUES (Summoner's Rift queues) comes from profile-score.js
+const COOP_QUEUES = Array.from({ length: 100 }, (_, i) => 800 + i);   // 800-899: every Co-op vs AI id, current and old
 // Owner decision 2026-10-11: Arena and the other non-5v5 modes are never summed into "All" (match list, played-with, Insights,
 // champion table, post-game "usual" numbers, session counter). The Riot id list for "All" is still fetched unfiltered; the rows are filtered.
 const ARENA_QUEUES = [1700, 1710, 1750];
-const EXCLUDED_FROM_ALL = [...ARENA_QUEUES, 1800, 1810, 1820, 1830, 1840, 2000, 2010, 2020]; // + Swarm and the tutorials
+const EXCLUDED_FROM_ALL = [...ARENA_QUEUES, ...COOP_QUEUES, 1800, 1810, 1820, 1830, 1840, 2000, 2010, 2020]; // + Co-op vs AI, Swarm and the tutorials
 // Queue tabs. `type`/`queue` are the match-v5 ids-endpoint filters; `queues` filters the returned games client-side
 // (`exclude` instead of `queues` for "All": everything except those queues). `clientOnly`: Riot's API never lists these games,
 // so the tab shows only the games recorded from the client and Riot is not asked (profile-main.js matchesFor).
 const QUEUE_GROUPS = {
     all: { label: 'All', queue: null, type: null, queues: null, exclude: EXCLUDED_FROM_ALL },
+    // Summoner's Rift (every PvP queue on the Rift): the Insights default, the only set where per-minute numbers and roles compare (P5)
+    sr: { label: 'Summoner’s Rift', queue: null, type: null, queues: SR_QUEUES },
     solo: { label: 'Ranked Solo', queue: 420, queues: [420] },
     flex: { label: 'Flex', queue: 440, queues: [440] },
     normal: { label: 'Normal', type: 'normal', queues: [400, 430, 480, 490] },
@@ -76,7 +80,11 @@ function compactPerks(perks) {
     return [perks.styles[0] ? perks.styles[0].style : 0, sel(perks.styles[0]), perks.styles[1] ? perks.styles[1].style : 0, sel(perks.styles[1]), [sp.offense || 0, sp.flex || 0, sp.defense || 0]];
 }
 
-function compactMatch(raw) {
+// The champion-aware DD Score model (profile-score-model.js sets it; null = the fixed role calibration, no champion factors)
+let scoreModel = null;
+function setScoreModel(m) { scoreModel = m || null; }
+// opts.noScore: skip the DD Score (the model builder only needs the stats)
+function compactMatch(raw, opts) {
     const info = raw && raw.info;
     if (!info) return null;
     const dur = durationSeconds(info);
@@ -106,8 +114,11 @@ function compactMatch(raw) {
         return { id: t.teamId, win: !!t.win, kills: teamKills[t.teamId] || 0, baron: g('baron'), dragon: g('dragon'), herald: g('riftHerald'), tower: g('tower'), inhib: g('inhibitor'), grubs: g('horde') };
     });
     const remake = dur < 300 || players.some(p => p.early);
-    const sc = ddScores(players, { dur, remake, sr: isSrQueue(info.queueId) });   // role expectations (CS, vision) only in Summoner's Rift queues
-    players.forEach((p, i) => { if (sc[i]) { p.sc = sc[i].score; p.rk = sc[i].rank; p.bd = sc[i].badge; } });
+    if (!(opts && opts.noScore)) {
+        // role expectations (CS, vision) only in Summoner's Rift queues; the model adds the champion factors and its calibration
+        const sc = ddScores(players, { dur, remake, sr: isSrQueue(info.queueId), model: scoreModel });
+        players.forEach((p, i) => { if (sc[i]) { p.sc = sc[i].score; p.rk = sc[i].rank; p.bd = sc[i].badge; } });
+    }
     const arena = players.some(p => p.plc > 0);
     return {
         id: raw.metadata && raw.metadata.matchId, queueId: info.queueId, mode: info.gameMode, dur,
@@ -115,7 +126,8 @@ function compactMatch(raw) {
         ...(arena ? { winPlaces: arenaWinPlaces(players, info.queueId) } : {}),   // Arena: places 1..winPlaces count as a "win"
         end: info.gameEndTimestamp || ((info.gameStartTimestamp || info.gameCreation || 0) + dur * 1000),
         patch: String(info.gameVersion || '').split('.').slice(0, 2).join('.'),
-        remake, teams, players
+        remake, teams, players,
+        scm: scoreModel ? scoreModel.built : 0   // which DD Score model scored it (the breakdown uses the same one)
     };
 }
 
@@ -229,4 +241,4 @@ function lcuRankedToEntries(stats) {
 const LCU_REGION_TO_PLATFORM = { TW: 'TW2', VN: 'VN2', PH: 'PH2', SG: 'SG2', TH: 'TH2', EUW: 'EUW1', EUNE: 'EUN1', NA: 'NA1', BR: 'BR1', LAN: 'LA1', LAS: 'LA2', OCE: 'OC1', TR: 'TR1', RU: 'RU', JP: 'JP1', KR: 'KR', PBE: 'NA1', ME: 'ME1',
     EUW1: 'EUW1', EUN1: 'EUN1', NA1: 'NA1', BR1: 'BR1', LA1: 'LA1', LA2: 'LA2', OC1: 'OC1', TR1: 'TR1', JP1: 'JP1', SG2: 'SG2', PH2: 'PH2', TH2: 'TH2', TW2: 'TW2', VN2: 'VN2', ME1: 'ME1' };
 
-module.exports = { compactPerks, playedWith, QUEUE_NAMES, QUEUE_GROUPS, MAYHEM_QUEUE, SR_QUEUES, ARENA_QUEUES, EXCLUDED_FROM_ALL, inGroup, isExcludedFromAll, isSrQueue, arenaWinPlaces, rowWinPlaces, lcuGameToMatch, seasonStart, compactMatch, ledgerRow, findMe, forViewer, lcuRankedToEntries, LCU_REGION_TO_PLATFORM, durationSeconds };
+module.exports = { setScoreModel, compactPerks, playedWith, QUEUE_NAMES, QUEUE_GROUPS, MAYHEM_QUEUE, SR_QUEUES, ARENA_QUEUES, EXCLUDED_FROM_ALL, inGroup, isExcludedFromAll, isSrQueue, arenaWinPlaces, rowWinPlaces, lcuGameToMatch, seasonStart, compactMatch, ledgerRow, findMe, forViewer, lcuRankedToEntries, LCU_REGION_TO_PLATFORM, durationSeconds };

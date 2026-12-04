@@ -90,16 +90,20 @@ const saveBuilds = (ds, champions) => idb(`const data = ${JSON.stringify(ds)}; d
 
         // ---------- item 8: "Last 30 days" pools the patches released inside it ----------
         const days = await h.ev(`({ d30: DD.patchLabels.dayPatches('30'), d14: DD.patchLabels.dayPatches('d14'), d7: DD.patchLabels.dayPatches('d7'), none: DD.patchLabels.dayPatches('patch') })`);
-        R.ok('30 days = current patch + the one released inside the window (2), 14 and 7 days = the current patch, other periods null',
-            JSON.stringify(days.d30) === '["16.20","16.19"]' && JSON.stringify(days.d14) === '["16.20"]' && JSON.stringify(days.d7) === '["16.20"]' && days.none === null, days);
+        // maths audit T7 (2026-11-06): every patch that OVERLAPS the window counts. The current patch is 4 days old (harness metadata),
+        // so 7 and 14 days reach into 16.19, and 30 days into 16.18 (it ended 18 days ago)
+        R.ok('30 days = the 3 patches it overlaps, 14 and 7 days = current + previous (4 days into 16.20), other periods null',
+            JSON.stringify(days.d30) === '["16.20","16.19","16.18"]' && JSON.stringify(days.d14) === '["16.20","16.19"]' && JSON.stringify(days.d7) === '["16.20","16.19"]' && days.none === null, days);
         const before = champCalls.length;
         await h.ev(`DD.openBuilds('Ahri', 'MIDDLE'); 1`);
         const shown = await h.waitFor(`!!document.querySelector('#builds-body .builds-table')`, 20000);
         const b = await h.ev(`({ note: document.querySelector('#builds-body .builds-note').textContent, chip: (document.querySelector('#builds-body .dg-prov') || {}).textContent,
             warn: !!document.querySelector('#builds-body .builds-warn'), all: document.getElementById('builds-body').textContent })`);
-        R.ok('Builds on 30 days: both saved patches pooled, provenance "Patches 16.19–16.20 (pooled, last 30 days)"', shown && /Patches 16\.19–16\.20 \(pooled, last 30 days\)/.test(b.note) && /Patches 16\.19–16\.20 \(pooled, last 30 days\)/.test(b.chip || ''), { note: b.note.slice(0, 160), chip: b.chip });
+        R.ok('Builds on 30 days: the three patches pooled, provenance "Patches 16.18–16.20 (pooled, last 30 days)"', shown && /Patches 16\.18–16\.20 \(pooled, last 30 days\)/.test(b.note) && /Patches 16\.18–16\.20 \(pooled, last 30 days\)/.test(b.chip || ''), { note: b.note.slice(0, 160), chip: b.chip });
         R.ok('no "no builds equivalent" warning, no missing-patch mark', !/no builds equivalent/.test(b.all) && !b.warn && !/missing/.test(b.note), b.note.slice(0, 200));
-        R.ok('both patches\' games are in the pool and nothing was downloaded', new RegExp((2 * ahri.games).toLocaleString('en-US') + ' games').test(b.note) && champCalls.length === before, { note: b.note.slice(0, 200), calls: champCalls.length - before });
+        const newCalls = champCalls.slice(before);
+        const gamesShown = Number(((/([\d,]+) games/.exec(b.note) || [])[1] || '0').replace(/,/g, ''));
+        R.ok('the saved patches\' games are in the pool; only the unsaved 16.18 was downloaded (on demand, once)', newCalls.length === 1 && newCalls[0].patch === '16.18' && gamesShown >= 2 * ahri.games, { note: b.note.slice(0, 200), calls: newCalls });
 
         // ---------- D3: between-patch variance ----------
         const pp = await h.ev(`(async () => {
@@ -121,11 +125,15 @@ const saveBuilds = (ds, champions) => idb(`const data = ${JSON.stringify(ds)}; d
         const row = pp.parts, W = [row[0][2], row[1][2]];
         const v = i => 0.66 * W[i] * (1 - W[i]) / row[i][0], w0 = 1 / v(0), w1 = 1 / v(1), m = (w0 * row[0][1] + w1 * row[1][1]) / (w0 + w1);
         const Q = w0 * (row[0][1] - m) ** 2 + w1 * (row[1][1] - m) ** 2, tb2 = Math.max(0, (Q - 1) / (w0 + w1 - (w0 * w0 + w1 * w1) / (w0 + w1)));
-        const N = row[0][0] + row[1][0], expect = tb2 * (row[0][0] ** 2 + row[1][0] ** 2) / (N * N);
-        R.ok('between-patch variance = DerSimonian-Laird tau² × Σn²/N²', Math.abs(pp.tb - expect) < 1e-12 && expect > 0, { got: pp.tb, expect });
+        // B4 (maths audit): the error against the CURRENT patch, tau_b² (1 - 2 u_c + Σu²) with u = buys share, u_c the newest patch's
+        const N = row[0][0] + row[1][0], u = [row[0][0] / N, row[1][0] / N], cur = row.findIndex(p => p[3] === '16.20');
+        const expect = tb2 * (1 - 2 * u[cur] + u[0] ** 2 + u[1] ** 2);
+        R.ok('between-patch variance = DerSimonian-Laird tau² × (1 − 2u_c + Σu²), u_c = the current patch', cur >= 0 && Math.abs(pp.tb - expect) < 1e-12 && expect > 0, { got: pp.tb, expect });
         // the Builds tables on 30 days use it end to end: the pooled row's PP is the lower one
         const tab = await h.ev(`(async () => { const t = await DD.buildsTables('Ahri', 'MIDDLE'); const r = t.legendaries.find(x => x.id === 3118); return { patches: t.patches, pp: r && r.pp, adj: r && r.adj }; })()`);
-        R.ok('the Builds tables (30 days) show the lowered PP for that item', JSON.stringify(tab.patches) === '["16.20","16.19"]' && Math.abs(tab.pp - pp.withV.pp) < 1e-9 && tab.pp < pp.without.pp - 0.1, { tab, with: pp.withV.pp, without: pp.without.pp });
+        // (the patches of "30 days" are PERIODS' business; the pooled row's PP also uses its table's pick-rate prior now, B2, so it is not
+        // the table-less value above: it is just far below the PP a row without the between-patch term would have)
+        R.ok('the Builds tables (30 days) show the lowered PP for that item', tab.patches.length >= 2 && tab.pp < pp.without.pp - 0.1, { tab, with: pp.withV.pp, without: pp.without.pp });
 
         // ---------- item 9: matchup builds survive a restart ----------
         const matchupCalls = () => champCalls.filter(c => c.matchupKey);
@@ -145,13 +153,14 @@ const saveBuilds = (ds, champions) => idb(`const data = ${JSON.stringify(ds)}; d
         await h.ev(`DD.openBuilds('Jinx', 'BOTTOM'); 1`);
         const jinx = await h.waitFor(`!!document.querySelector('#builds-body .builds-table') && /Jinx/i.test(document.getElementById('builds-champ-input').value)`, 30000);
         await h.sleep(500);
-        R.ok('Jinx fetched on demand for each missing patch of the period (2 calls, no vs)', jinx && champCalls.length === 2 && champCalls.every(c => !c.matchupKey) && champCalls.map(c => c.patch).sort().join() === '16.19,16.20', champCalls.map(c => c.patch));
+        R.ok('Jinx fetched on demand for each missing patch of the period (3 calls, no vs)', jinx && champCalls.length === 3 && champCalls.every(c => !c.matchupKey) && champCalls.map(c => c.patch).sort().join() === '16.18,16.19,16.20', champCalls.map(c => c.patch));
         const rec20 = await h.ev(idb(`const r = await get('builds', 'builds|16.20|emerald_plus'); const d = await unzip(r.data); return { has: !!d.champions['Jinx|BOTTOM'], games: d.champions['Jinx|BOTTOM'] && d.champions['Jinx|BOTTOM'].games, ks: d.champions['Jinx|BOTTOM'] && Object.keys(d.champions['Jinx|BOTTOM'].runes.byKeystone).length, fetched: !!(d.fetchedAt && d.fetchedAt['Jinx|BOTTOM']) }; `));
         R.ok('the record is written into the patch\'s builds record (overview: no rune detail yet)', rec20.has && rec20.ks === 0 && rec20.fetched, rec20);
-        const loadBtn = await h.waitFor(`!!document.querySelector('#builds-body button[data-bdetail]')`, 10000);
-        await h.ev(`document.querySelector('#builds-body button[data-bdetail]').click(); 1`);
+        // rune detail loads by itself once the champion opens (3 patches = within the automatic limit): no "Load rune details" click
         const detailShown = await h.waitFor(`!!document.querySelector('#builds-body .builds-rune-groups')`, 30000);
-        R.ok('"Load rune details" fetched the detail for both patches and shows the sub-runes', loadBtn && detailShown && detailCalls.length === 2, { calls: detailCalls.length });
+        await h.sleep(300);
+        const jinxDetail = detailCalls.filter(c => c.champion === 'Jinx');
+        R.ok('rune details load without a click for every patch of the period and show the sub-runes', detailShown && jinxDetail.length === 3, { jinx: jinxDetail.map(c => c.patch), all: detailCalls.length });
         const det = await h.ev(idb(`const a = await all('builds'); return a.filter(r => String(r.key).startsWith('bdetail|16.20|Jinx')).map(r => ({ key: r.key, ks: Object.keys(r.detail.runes.byKeystone) })); `));
         R.ok('keystone detail (runes.byKeystone) saved with the champion', det.length === 1 && det[0].ks.length >= 2, det);
 
@@ -159,7 +168,7 @@ const saveBuilds = (ds, champions) => idb(`const data = ${JSON.stringify(ds)}; d
         await h.ev(`DD.openBuilds('Garen', 'TOP'); 1`);
         const garen = await h.waitFor(`/missing/.test((document.querySelector('#builds-body .builds-note') || {}).textContent || '')`, 30000);
         const gl = await h.ev(`({ note: document.querySelector('#builds-body .builds-note').textContent, tip: (document.querySelector('#builds-body .builds-note .builds-warn') || {}).title, chip: (document.querySelector('#builds-body .dg-prov') || {}).textContent, err: (document.querySelector('#builds-body .builds-warn') || {}).textContent })`);
-        R.ok('a patch that failed to download is marked: "Patches 16.19–16.20 (pooled, last 30 days) · 16.19 missing" with a tooltip', garen && /^Patches 16\.19–16\.20 \(pooled, last 30 days\) · 16\.19 missing,/.test(gl.note) && /Settings > Data/.test(gl.tip || '') && /16\.19 missing/.test(gl.chip || ''), gl);
+        R.ok('a patch that failed to download is marked: "Patches 16.18–16.20 (pooled, last 30 days) · 16.19 missing" with a tooltip', garen && /^Patches 16\.18–16\.20 \(pooled, last 30 days\) · 16\.19 missing,/.test(gl.note) && /Settings > Data/.test(gl.tip || '') && /16\.19 missing/.test(gl.chip || ''), gl);
 
         const calls1 = { champ: champCalls.length, detail: detailCalls.length };
         await reload();

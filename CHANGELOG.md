@@ -1,5 +1,99 @@
 # Changelog
 
+## Unreleased: maths fixes (2026-11-06)
+
+A full audit of the statistics (72 findings, checked on real data) and fixes for all of them. Highlights: "average" is now the bracket's real average (51.7% in Emerald+, not 50%); pairs without enough games count with their prior uncertainty instead of as certain zeros; DD Score is role-neutral (checked on 591 Master+ games: every role averages 5.35–5.47 with 18–22% of MVP/ACE badges); Builds PP uses a pick-rate-dependent prior (next-patch slope 0.9–1.15 instead of up to 1.85).
+
+### Draft model
+
+- 50% is treated as "average", but Emerald+ players average 51.7%
+- Ban value counts each pick twice and measures the threat from 50%
+- Pairs under Min Games, or with no data, count as certain zeros
+- "Borrow strength" is skipped where it helps most: pairs under Min Games
+- The two views of one pair are treated as independent measurements
+- Exp WR is called "your chance to win" but leaves out the other nine picks' strength
+- Draft Analysis shows raw and adjusted numbers for the same matchup side by side
+- One base-WR prior per role pulls off-role picks up toward the main-role average
+- The noise model overstates delta2's noise, so τ comes out too small, badly so on thin data
+- At Min Games 0, zero-game rows show −50-point deltas and NaN intervals
+- P(best) lets champions you don't own compete
+- In blind pick, Exp WR ignores the expected lane effect the app already computes
+- "Best for you" never gives the lane or synergy reason (wrong field name)
+
+### Time periods & Adaptive
+
+- Adaptive champion win rates claim 1.3–2× more games than they hold
+- The patch trend (▲/▼, patch movers, patch-day card) is biased in three ways
+- Saved-patch reference priors check containment by snapshot size, not by time
+- Adaptive lags item- or system-driven moves unless they are larger than 2–5 points
+- Plus brackets have no tier floor, so a "narrow" Emerald+ would borrow from All ranks
+- Last N patches: the champion win rate has no between-patch uncertainty
+- "Last 7 / 14 Days" in Builds and Premades always means the current patch only
+- Right after a patch release, Last N and Adaptive can count the previous patch twice
+- The patch-notes reader only reads the "Champions" section
+- The local and bucket scrapers differ in coverage and failure handling
+- Refit the Adaptive drift and change constants on newer patches
+- Pairs could pool more than 5 patches
+
+### Profile
+
+- DD Score is not role-neutral: supports score low and rarely get MVP
+- DD Score counts turret damage twice
+- "You" compares your whole history with today's base WR at the selected rank *(partly: the bracket is not yet taken from your league entry)*
+- "You" uses the raw base WR while Exp WR uses the shrunk one
+- Insights "All" mixes ARAM into damage per minute and deaths per 10 minutes
+- "Strengths and areas to improve" flags noise for a quarter to a third of players
+- The tilt warning and the habit bars fire by chance
+- Draft model check: the headline tiles carry no uncertainty
+- Draft model check scores the whole season with the currently selected patch and rank
+- Co-op vs AI games count as Summoner's Rift and enter "All"
+- "For you" has no uncertainty, and the card calls a 1.5-pt gap "clearly better"
+- The unfamiliarity estimate is one curve for every champion and partly double counted *(partly: one unfamiliarity curve for all champions (no per-champion data to fit))*
+- Live game and multi-search tags fire by chance
+- KDA with no deaths, and the "your usual" baselines, differ between views
+- Goals: the default targets make the Season column always red
+- No glossary entries for the Insights statistics, Goals or the draft model check
+
+### Builds, ARAM & Arena
+
+- Build coaching compares items bought at different points of the game
+- Builds PP shrinks rare rows toward 0 with one small τ: low-PP rows are worse than shown
+- "Apply runes" can send a secondary rune used in 0.4% of games
+- The between-patch term still makes Builds PP surer as patches are added
+- WPA runs to the end of the game; its definition and noise model say otherwise
+- Champion page and Send to client pick different keystones and spells
+- Arena partners use LoLalytics' plain "Synergy Delta", whose zero isn't "no synergy"
+- ARAM item "vs" compares slot rows with the champion's overall win rate
+- Pre-game PP sits at 50% by construction for standard choices
+- Arena "Any pick" augments mix rounds, leaving up to ±2 pts of timing in "vs avg"
+- ARAM Mayhem advice ranks by raw win rate with no sample size
+- Arena pick rate is LoLalytics' 1000%-scaled index shown as a percentage
+- Matchup builds mix more populations than the note says
+
+### Views & wording
+
+- Glossary and tooltip wording that disagrees with the code
+- The blind-pick ⚠ rule and the planner's "Seen" use per-slot shares labelled as % of games
+- Adaptive labels are out of date
+- Freshness wording promises re-downloads that only happen for Emerald+
+- Champion page "You" says "vs an average player"; the game plan mixes two records
+- Game-length wording: "about ±1 point" is wrong for the end buckets
+- The Builds "?" box lists columns that aren't there, and the item set prints raw WPA
+- With a pool on, Duo and Premades drop the Role Freq filter
+- Once one of the duo has locked in, the Duo tab can't show pairs with that champion
+- A one-sided ally pair is halved in Duo and Premades but not elsewhere
+- The matchup page counts a pair the draft ignores (below Min Games)
+- "±" means 1 SD but is unlabelled, and PP is formatted differently in each view
+- The Duo footnote claims the duo prior for any pair that includes Bot
+- Tier list tiers carry no uncertainty
+- "Best third" ranks by synergy alone
+- The patch-day card shows each champion's trend in its most-played role, not yours
+
+### Validation
+
+- Exp WR and the verdict have never been checked against real game results
+- No shared rule for when a difference counts as real
+
 ## 1.1.0 (2026-11-01)
 
 A full review of the desktop app found 153 issues; after merging duplicates and an independent verification pass, 131 were confirmed and **all 131 are fixed** in this release. Every fix has a test: the suite grew from 51 to 71 test files, all passing.

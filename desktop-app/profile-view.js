@@ -9,19 +9,22 @@
     const DEFAULT_ACCOUNT = { gameName: 'LolalyticsDiff', tagLine: 'META', platform: 'EUW1' };
     const REGIONS = ['EUW1', 'EUN1', 'NA1', 'KR', 'BR1', 'LA1', 'LA2', 'OC1', 'TR1', 'RU', 'JP1', 'PH2', 'SG2', 'TH2', 'TW2', 'VN2', 'ME1'];
     const GROUP_ORDER = ['all', 'solo', 'flex', 'normal', 'aram', 'mayhem', 'arena'];
-    const GROUP_LABEL = { all: 'All', solo: 'Ranked Solo', flex: 'Flex', normal: 'Normal', aram: 'ARAM', mayhem: 'ARAM Mayhem', arena: 'Arena' };
-    const GROUP_QUEUES = { all: null, solo: [420], flex: [440], normal: [400, 430, 480, 490], aram: [450], mayhem: [2400], arena: [1700, 1710, 1750] };
+    // Insights adds "Summoner's Rift" (every PvP queue on the Rift) in front, and opens on it: per-minute numbers, roles and the
+    // draft check only compare inside one map (maths audit P5)
+    const INS_ORDER = ['sr', ...GROUP_ORDER];
+    const GROUP_LABEL = { sr: 'Summoner’s Rift', all: 'All', solo: 'Ranked Solo', flex: 'Flex', normal: 'Normal', aram: 'ARAM', mayhem: 'ARAM Mayhem', arena: 'Arena' };
+    const GROUP_QUEUES = { sr: [400, 420, 430, 440, 480, 490, 700, 1400], all: null, solo: [420], flex: [440], normal: [400, 430, 480, 490], aram: [450], mayhem: [2400], arena: [1700, 1710, 1750] };
     // "All" never adds Arena and the other non-5v5 modes (owner decision 2026-10-11); CS, gold and vision per minute use Summoner's Rift
     // queues only. profile:static sends the real lists (profile-compact.js) at start-up; these are the same values for the first paint.
-    let ALL_EXCLUDE = [1700, 1710, 1750, 1800, 1810, 1820, 1830, 1840, 2000, 2010, 2020];
-    let SR_Q = [400, 420, 430, 440, 480, 490, 700, 830, 840, 850, 1400];
+    let ALL_EXCLUDE = [1700, 1710, 1750, 1800, 1810, 1820, 1830, 1840, 2000, 2010, 2020, ...Array.from({ length: 100 }, (_, i) => 800 + i)];   // + Co-op vs AI (800-899, P10)
+    let SR_Q = [400, 420, 430, 440, 480, 490, 700, 1400];
     const qIn = (group, q) => { const l = GROUP_QUEUES[group]; return l ? l.includes(q) : !ALL_EXCLUDE.includes(q); };
     const isSr = q => SR_Q.includes(q);
     const isArena = m => !!m && (m.mode === 'CHERRY' || GROUP_QUEUES.arena.includes(m.queueId));
     const arenaHalf = m => m.winPlaces || (m.queueId === 1750 ? 3 : 4);   // places that count as a "win" (top half of the lobby)
     function applyGroups(stat) {
         const g = stat && stat.groups;
-        if (g) { for (const k of GROUP_ORDER) if (g[k] && (g[k].queues === null || Array.isArray(g[k].queues))) GROUP_QUEUES[k] = g[k].queues; if (g.all && Array.isArray(g.all.exclude)) ALL_EXCLUDE = g.all.exclude; }
+        if (g) { for (const k of INS_ORDER) if (g[k] && (g[k].queues === null || Array.isArray(g[k].queues))) GROUP_QUEUES[k] = g[k].queues; if (g.all && Array.isArray(g.all.exclude)) ALL_EXCLUDE = g.all.exclude; }
         if (stat && Array.isArray(stat.srQueues)) SR_Q = stat.srQueues;
     }
     const POS_LABEL = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', UTILITY: 'Support' };
@@ -32,8 +35,8 @@
         inited: false, acct: null, profile: null, partial: null, stale: false, group: 'all', matches: [], nextStart: 0, hasMore: false, loadingMatches: false, matchTok: 0,
         ledger: null, ledgerGroup: 'all', tab: 'summary', expanded: new Set(), error: null, loadingProfile: false, lastUpdate: 0, cooldownUntil: 0,
         live: null, liveLoading: false, liveBadge: false, livePhase: null, liveBuf: {}, backfill: null, recent: [], queues: {}, token: 0, scout: {}, seasons: null, seasonQ: 'RANKED_SOLO_5x5', seasonAll: false, seasonRec: false,
-        mtab: {}, mpick: {}, tl: {}, rv: {}, played: null, liveOpen: new Set(),
-        ins: null, insGroup: 'all', insSort: 'g', insLoading: false, bt: null,
+        mtab: {}, mpick: {}, ddx: {}, tl: {}, rv: {}, played: null, liveOpen: new Set(),
+        ins: null, insGroup: 'sr', insSort: 'g', insLoading: false, bt: null,
         liveWho: 'viewed', liveBy: {}, liveTok: 0, owner: null, champFilter: null, goals: null, goalRole: null
     };
     const D = { versions: [], spells: {}, runes: {}, trees: {}, items: {}, itemVer: {}, ready: false, shards: {}, shardsAsked: false };
@@ -45,8 +48,9 @@
     const champByKey = () => { const m = new Map(); for (const c of (window.DD.getChampions() || [])) m.set(Number(c.key), c); return m; };
     let champMap = new Map();
     const pct = (a, b) => (b ? Math.round(a / b * 100) : 0);
-    const kdaRatio = (k, d, a) => d === 0 ? (k + a > 0 ? 'Perfect' : '0.00') : ((k + a) / d).toFixed(2);
-    const kdaNum = (k, d, a) => d === 0 ? Infinity : (k + a) / d;
+    // One KDA convention everywhere (maths audit P15): (kills + assists) / max(deaths, 1). A game without deaths is k + a, not "Perfect".
+    const kdaNum = (k, d, a) => (k + a) / Math.max(d, 1);
+    const kdaRatio = (k, d, a) => kdaNum(k, d, a).toFixed(2);
     const fmtDur = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
     function ago(ts) {
         const s = Math.max(0, (Date.now() - ts) / 1000);
@@ -330,33 +334,70 @@
         paintInsights();
         if (S.ins.draft && S.ins.draft.length && window.DD.draftWinChances) runBacktest(token, S.ins);
     }
+    // Logistic calibration: y ~ b0 + b1 * logit(p), fitted by Newton / IRLS. b1 = 1 means the forecasts are exactly as sharp as the results.
+    // Returns { slope, lo, hi } (95% range from the Fisher information) or null when the forecasts barely differ from one another.
+    function calibrationSlope(pts) {
+        const xs = pts.map(q => Math.log(q.p / (1 - q.p))), ys = pts.map(q => q.y), n = xs.length;
+        const mx = xs.reduce((t, v) => t + v, 0) / n;
+        if (n < 20 || xs.reduce((t, v) => t + (v - mx) ** 2, 0) / n < 1e-8) return null;
+        let b0 = 0, b1 = 0, I00 = 1, I01 = 0, I11 = 1;
+        for (let it = 0; it < 30; it++) {
+            let g0 = 0, g1 = 0; I00 = 0; I01 = 0; I11 = 0;
+            for (let i = 0; i < n; i++) {
+                const mu = 1 / (1 + Math.exp(-(b0 + b1 * xs[i]))), w = Math.max(mu * (1 - mu), 1e-9), r = ys[i] - mu;
+                g0 += r; g1 += r * xs[i]; I00 += w; I01 += w * xs[i]; I11 += w * xs[i] * xs[i];
+            }
+            const det = I00 * I11 - I01 * I01;
+            if (!(det > 1e-12)) return null;
+            const d0 = (I11 * g0 - I01 * g1) / det, d1 = (-I01 * g0 + I00 * g1) / det;
+            b0 += d0; b1 += d1;
+            if (Math.abs(d0) + Math.abs(d1) < 1e-9) break;
+        }
+        const det = I00 * I11 - I01 * I01, se = det > 0 ? Math.sqrt(I00 / det) : NaN;
+        return isFinite(b1) && isFinite(se) ? { slope: b1, lo: b1 - 1.96 * se, hi: b1 + 1.96 * se } : null;
+    }
+    // Draft model check (maths audit P8 / P9). Ranked games only (the Normal selection keeps its own); each game is scored with the dataset of
+    // its own patch at the selected Rank and games without one, or ranked solo games inside that dataset's window, are skipped (index.html DD.draftWinChances).
     async function runBacktest(token, ins) {
-        const games = ins.draft.slice(-300);
+        const pool = ins.draft.filter(g => S.insGroup === 'normal' || g.q === 420 || g.q === 440);
+        const games = pool.slice(-300);
+        if (!games.length) { S.bt = { error: 'No ranked games with a full draft in this selection. The check uses ranked games only (pick Normal to test those).' }; paintInsights(); return; }
         S.bt = { loading: true, n: games.length }; paintInsights();
         let res;
-        try { res = await window.DD.draftWinChances(games.map(g => ({ my: g.my, enemy: g.enemy }))); } catch (e) { res = null; }
+        try { res = await window.DD.draftWinChances(games.map(g => ({ my: g.my, enemy: g.enemy, patch: g.patch, q: g.q, end: g.end }))); } catch (e) { res = null; }
         if (token !== S.token || S.ins !== ins) return;
-        if (!res) { S.bt = { error: 'The draft data is not loaded yet (open Summoner\'s Rift once).' }; paintInsights(); return; }
+        if (!res) { S.bt = { error: 'The draft data is not loaded yet (open Summoner’s Rift once).' }; paintInsights(); return; }
+        const sk = res.skipped || { noData: 0, window: 0 };
         const pts = games.map((g, i) => ({ p: res.results[i] && res.results[i].wr, y: g.w ? 1 : 0, patch: g.patch })).filter(x => typeof x.p === 'number');
-        if (!pts.length) { S.bt = { error: 'None of these games could be scored (champions missing from the selected dataset).', label: res.label }; paintInsights(); return; }
-        const brier = pts.reduce((t, x) => t + (x.p - x.y) ** 2, 0) / pts.length;
-        const acc = pts.filter(x => (x.p > 0.5) === (x.y === 1)).length / pts.length;
+        if (!pts.length) { S.bt = { error: `None of these ${games.length} games could be scored${sk.noData ? `: ${sk.noData} have no saved dataset for their patch at this Rank (Saved data > Download more history)` : ''}${sk.window ? `; ${sk.window} ranked solo games are inside their dataset's own window, so they would grade themselves` : ''}.`, label: res.label }; paintInsights(); return; }
+        const n = pts.length, mean = a => a.reduce((t, v) => t + v, 0) / a.length;
+        const brier = mean(pts.map(x => (x.p - x.y) ** 2));
+        // skill = 1 - Brier / 0.25; its standard error from the per-game gains 0.25 - (p - y)^2
+        const gain = pts.map(x => 0.25 - (x.p - x.y) ** 2), mg = mean(gain);
+        const skillSe = n > 1 ? Math.sqrt(gain.reduce((t, v) => t + (v - mg) ** 2, 0) / (n - 1) / n) / 0.25 : null;
+        const hits = pts.filter(x => (x.p > 0.5) === (x.y === 1)).length;
         const edges = [0, 0.47, 0.49, 0.51, 0.53, 1.01];
         const bins = edges.slice(0, -1).map((lo, i) => {
-            const b = pts.filter(x => x.p >= lo && x.p < edges[i + 1]);
-            const n = b.length, wr = n ? b.reduce((t, x) => t + x.y, 0) / n : null;
-            return { lo, hi: edges[i + 1], n, pred: n ? b.reduce((t, x) => t + x.p, 0) / n : null, wr, se: n ? Math.sqrt(Math.max(wr * (1 - wr), 0.05) / n) : null };
+            const bb = pts.filter(x => x.p >= lo && x.p < edges[i + 1]);
+            const nn = bb.length, w = bb.reduce((t, x) => t + x.y, 0);
+            return { lo, hi: edges[i + 1], n: nn, pred: nn ? mean(bb.map(x => x.p)) : null, wr: nn ? w / nn : null, ci: nn ? window.DD.wilson(w, nn) : null };
         });
         const good = pts.filter(x => x.p >= 0.52), bad = pts.filter(x => x.p <= 0.48);
-        const wrOf = l => l.length ? l.reduce((t, x) => t + x.y, 0) / l.length : null;
-        S.bt = { label: res.label, n: pts.length, brier, skill: 1 - brier / 0.25, acc, bins, avgEdge: pts.reduce((t, x) => t + x.p, 0) / pts.length - 0.5,
-            good: { n: good.length, wr: wrOf(good) }, bad: { n: bad.length, wr: wrOf(bad) }, patches: [...new Set(pts.map(x => x.patch))].filter(Boolean) };
+        const side = l => { const w = l.reduce((t, x) => t + x.y, 0); return { n: l.length, wr: l.length ? w / l.length : null, ci: l.length ? window.DD.wilson(w, l.length) : null }; };
+        S.bt = { label: res.label, n, asked: games.length, skipped: sk, brier, skill: 1 - brier / 0.25, skillSe, acc: hits / n, accCi: window.DD.wilson(hits, n), cal: calibrationSlope(pts), bins,
+            avgEdge: mean(pts.map(x => x.p)) - 0.5, good: side(good), bad: side(bad), patches: [...new Set(pts.map(x => x.patch))].filter(Boolean) };
         paintInsights();
     }
     // one label for a list of patches, the same everywhere in the app ("16.17–16.20"; index.html's DD.patchLabels)
     const patchRange = list => (window.DD.patchLabels && window.DD.patchLabels.range ? window.DD.patchLabels.range(list) : (list || []).join(', '));
     const fmtPct = (v, d = 0) => v == null ? '–' : `${(v * 100).toFixed(d)}%`;
     const wrCls = v => v == null ? '' : v >= 0.5 ? 'pf-pos' : 'pf-neg';
+    // A win rate is coloured only with 10+ games AND a Wilson range clear of 50% (maths audit P7); `z` widens the range when several are tested at once.
+    const wilsonOf = (w, n, z) => (window.DD && window.DD.wilson ? window.DD.wilson(w, n, z) : null);
+    const rateCls = (w, n, z = 1.96) => { if (!(n >= 10)) return ''; const r = wilsonOf(w, n, z); return !r ? '' : r[0] > 0.5 ? 'pf-pos' : r[1] < 0.5 ? 'pf-neg' : ''; };
+    const winRange = o => { const r = o && o.g ? wilsonOf(o.w, o.g) : null; return r ? ` · 95%: ${Math.round(r[0] * 100)}–${Math.round(r[1] * 100)}%` : ''; };
+    // z for a two-sided 95% family-wise range over k bars (Sidak): 1.96 for one bar, ~2.4 for four, ~2.7 for seven
+    const zFamily = k => (window.DD && window.DD.normInv && k > 1 ? window.DD.normInv(1 - (1 - Math.pow(0.95, 1 / k)) / 2) : 1.96);
     // "?" definition chip and data-source chip from glossary.js (empty strings if it is missing)
     const help = key => (window.DD && window.DD.help ? window.DD.help(key) : '');
     const provChip = (id, info) => (window.DD && window.DD.provChip ? window.DD.provChip(id, info) : '');
@@ -383,14 +424,17 @@
         const rows = list.slice().sort((a, b) => val(b, k) - val(a, k) || b.g - a.g).slice(0, 25);
         return `<table class="pf-ctable"><thead><tr><th class="l">Champion</th>${cols.map(([key, l]) => `<th data-act="inssort" data-k="${key}" class="${k === key ? 'on' : ''}" title="Sort by ${l}">${l}</th>`).join('')}</tr></thead><tbody>
             ${rows.map(c => `<tr><td class="l">${icon(champImg(c.c), 'pf-pimg', champName(c.c))}${cfName(c.c, 'span')}</td><td>${c.g}</td>
-              <td class="${wrCls(c.wr)}">${fmtPct(c.wr)}</td><td>${c.kda == null ? 'Perfect' : c.kda.toFixed(2)}</td><td>${fmtPct(c.kp)}</td>
+              <td class="${rateCls(c.w, c.g)}" title="${c.g} games${winRange(c)}">${fmtPct(c.wr)}</td><td>${c.kda == null ? '–' : c.kda.toFixed(2)}</td><td>${fmtPct(c.kp)}</td>
               <td>${c.csMin == null ? '–' : c.csMin.toFixed(1)}</td><td>${Math.round(c.dmgMin)}</td><td>${c.goldMin == null ? '–' : Math.round(c.goldMin)}</td><td>${c.visMin == null ? '–' : c.visMin.toFixed(2)}</td><td>${fmtPct(c.share)}</td>
               <td class="${c.score == null ? '' : scoreCls(c.score)}">${c.score == null ? '–' : c.score.toFixed(1)}</td></tr>`).join('')}</tbody></table>`;
     }
-    function rateBars(list) {
-        return `<div class="pf-rbars">${list.map(r => `<div class="pf-rbar" title="${r.n} games${r.hours ? ' · ' + r.hours + 'h' : ''}"><span>${esc(r.label)}</span>
-            <i><u style="width:${r.wr == null ? 0 : Math.round(r.wr * 100)}%" class="${r.wr == null ? '' : r.wr >= 0.5 ? 'w' : 'l'}"></u></i>
-            <b class="${wrCls(r.wr)}">${r.n ? fmtPct(r.wr) : '–'}</b><em>${r.n}</em></div>`).join('')}</div>`;
+    // Habit bars: grey under 10 games; green / red only when the Wilson range (widened for the number of bars tested at once, `z`) clears 50%
+    function rateBars(list, z) {
+        z = z || zFamily(list.length);
+        return `<div class="pf-rbars">${list.map(r => { const cls = rateCls(r.w, r.n, z), rg = r.n ? wilsonOf(r.w, r.n, z) : null;
+            return `<div class="pf-rbar" title="${r.n} games${r.hours ? ' · ' + r.hours + 'h' : ''}${rg ? ` · range ${Math.round(rg[0] * 100)}–${Math.round(rg[1] * 100)}%` : ''}${r.n && r.n < 10 ? ' · under 10 games: too few to read' : ''}"><span>${esc(r.label)}</span>
+            <i><u style="width:${r.wr == null ? 0 : Math.round(r.wr * 100)}%" class="${cls === 'pf-pos' ? 'w' : cls === 'pf-neg' ? 'l' : ''}"></u></i>
+            <b class="${cls || (r.n ? 'pf-muted' : '')}">${r.n ? fmtPct(r.wr) : '–'}</b><em>${r.n}</em></div>`; }).join('')}</div>`;
     }
     function backtestCard() {
         const B = S.bt;
@@ -399,24 +443,34 @@
         else if (B.loading) body = `<div class="pf-muted">Scoring ${B.n} drafts with the draft model…</div>`;
         else if (B.error) body = `<div class="pf-muted">${esc(B.error)}</div>`;
         else {
+            const pc = v => Math.round(v * 100), rg = (c, d = 0) => (c ? `${(c[0] * 100).toFixed(d)}–${(c[1] * 100).toFixed(d)}%` : '');
+            const sgn = v => (v >= 0 ? '+' : '');
+            // a tile is green / red only when its 95% interval leaves the neutral value (50% or 0): with a few hundred games most are grey
+            const accCls = B.accCi[0] > 0.5 ? 'pf-pos' : B.accCi[1] < 0.5 ? 'pf-neg' : '';
+            const skLo = B.skillSe == null ? null : B.skill - 1.96 * B.skillSe, skHi = B.skillSe == null ? null : B.skill + 1.96 * B.skillSe;
+            const skCls = skLo == null ? '' : skLo > 0 ? 'pf-pos' : skHi < 0 ? 'pf-neg' : '';
+            const cal = B.cal;
+            const skipNote = B.skipped && (B.skipped.noData || B.skipped.window) ? ` ${B.asked - B.n} of ${B.asked} games were left out: ${[B.skipped.noData ? `${B.skipped.noData} with no saved dataset for their patch at this Rank` : '', B.skipped.window ? `${B.skipped.window} ranked solo games inside their dataset's own window (they would grade themselves)` : ''].filter(Boolean).join(', ')}.` : '';
             body = `<div class="pf-bt-top">
-                ${tile('Games scored', B.n, esc(B.label || ''))}
-                ${tile('Picked the winner', fmtPct(B.acc), 'favoured side won', wrCls(B.acc), 'Share of games the team the model favoured (above 50%) won')}
-                ${tile('Skill vs coin flip', `${B.skill >= 0 ? '+' : ''}${(B.skill * 100).toFixed(1)}%`, `Brier ${B.brier.toFixed(3)} vs 0.250`, B.skill > 0 ? 'pf-pos' : 'pf-neg', 'Brier skill score: 1 - Brier / 0.25. Above 0 = the probabilities beat always saying 50%.')}
-                ${tile('Your average draft', `${B.avgEdge >= 0 ? '+' : ''}${(B.avgEdge * 100).toFixed(1)} pts`, 'model win chance minus 50%', B.avgEdge >= 0 ? 'pf-pos' : 'pf-neg')}</div>
-              <table class="pf-ctable pf-bt"><thead><tr><th class="l">Model said</th><th>Games</th><th>Predicted</th><th>Actual WR</th><th class="l">± (1 SE)</th></tr></thead><tbody>
+                ${tile('Games scored' + help('ins-draftcheck'), B.n, esc(B.label || ''))}
+                ${tile('Picked the winner', fmtPct(B.acc), `favoured side won · 95%: ${rg(B.accCi)}`, accCls, 'Share of games the team the model favoured (above 50%) won. Grey when the 95% range includes 50% (a coin flip).')}
+                ${tile('Skill vs coin flip', `${sgn(B.skill)}${(B.skill * 100).toFixed(1)}%`, `Brier ${B.brier.toFixed(3)} vs 0.250${skLo == null ? '' : ` · 95%: ${(skLo * 100).toFixed(1)} to ${(skHi * 100).toFixed(1)}%`}`, skCls, 'Brier skill score: 1 - Brier / 0.25. Above 0 = the probabilities beat always saying 50%. Grey when the 95% range includes 0.')}
+                ${tile('Calibration slope', cal ? cal.slope.toFixed(2) : '–', cal ? `95%: ${cal.lo.toFixed(1)} to ${cal.hi.toFixed(1)} · 1 = well calibrated` : 'too few games or forecasts too alike', '', 'Logistic fit of results on the model’s log-odds. 1 = forecasts as sharp as reality, below 1 = too bold, above 1 = too timid. Needs roughly 1,000+ games to be narrow.')}
+                ${tile('Your average draft', `${sgn(B.avgEdge)}${(B.avgEdge * 100).toFixed(1)} pts`, 'model win chance minus 50%', B.avgEdge >= 0 ? 'pf-pos' : 'pf-neg')}</div>
+              <table class="pf-ctable pf-bt"><thead><tr><th class="l">Model said</th><th>Games</th><th>Predicted</th><th>Actual WR</th><th class="l">95% range</th></tr></thead><tbody>
               ${B.bins.map(b => `<tr><td class="l">${b.lo === 0 ? 'under ' + fmtPct(b.hi) : b.hi > 1 ? fmtPct(b.lo) + ' +' : fmtPct(b.lo) + '–' + fmtPct(b.hi)}</td><td>${b.n}</td><td>${b.n ? fmtPct(b.pred, 1) : '–'}</td>
-                <td class="${wrCls(b.wr)}">${b.n ? fmtPct(b.wr) : '–'}</td><td class="l pf-muted">${b.n ? '± ' + fmtPct(b.se) : ''}</td></tr>`).join('')}</tbody></table>
-              <div class="pf-muted pf-foot">Good drafts (model ≥ 52%): ${B.good.n} games, won ${fmtPct(B.good.wr)} · bad drafts (≤ 48%): ${B.bad.n} games, won ${fmtPct(B.bad.wr)}.
-                Uses the draft view's current data (${esc(B.label || '')}) for games from patch${B.patches.length > 1 ? 'es' : ''} ${esc(patchRange(B.patches))}; change Time Period / Rank there to re-test. Small samples are noisy: read the ± column.</div>`;
+                <td class="${b.n >= 10 ? rateCls(Math.round(b.wr * b.n), b.n) : 'pf-muted'}">${b.n ? fmtPct(b.wr) : '–'}</td><td class="l pf-muted">${b.n ? rg(b.ci) : ''}</td></tr>`).join('')}</tbody></table>
+              <div class="pf-muted pf-foot">Good drafts (model ≥ 52%): ${B.good.n} games, won ${fmtPct(B.good.wr)}${B.good.ci ? ` (95%: ${rg(B.good.ci)})` : ''} · bad drafts (≤ 48%): ${B.bad.n} games, won ${fmtPct(B.bad.wr)}${B.bad.ci ? ` (95%: ${rg(B.bad.ci)})` : ''}.
+                Ranked games only, each scored with the saved dataset of its own patch (${esc(patchRange(B.patches))}) at the Rank chosen in the draft view.${skipNote}
+                Draft forecasts sit close to 50%, so the expected skill is tiny and the noise is not: expect roughly 1,000+ games before a green or red tile means something.</div>`;
         }
-        return `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Draft model check</span><span class="pf-muted">does Exp WR predict your games?</span></div>${body}</div>`;
+        return `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Draft model check ${help('ins-draftcheck')}</span><span class="pf-muted">does Exp WR predict your games?</span></div>${body}</div>`;
     }
     function paintInsights() {
         const el = root.querySelector('#pf-insights'); if (!el || !S.profile) return;
         const I = S.ins;
-        const head = `<div class="pf-ins-head"><select class="pf-select pf-mini" data-act="insgroup">${GROUP_ORDER.map(g => `<option value="${g}" ${g === S.insGroup ? 'selected' : ''}>${GROUP_LABEL[g]}</option>`).join('')}</select>
-            <span class="pf-muted" title="${S.insGroup === 'all' ? 'Arena and the other non-5v5 modes are not included. CS, gold and vision per minute use Summoner’s Rift games only.' : ''}">${I && I.n ? `${I.n} ${esc(GROUP_LABEL[S.insGroup] || '')} games${S.champFilter ? ` on <b>${esc(champName(S.champFilter))}</b>` : ''} this season (cached on this PC)${S.insGroup === 'all' ? ' · no Arena' : ''}` : ''}</span>${champFilterChip()}<span class="pf-grow"></span>
+        const head = `<div class="pf-ins-head"><select class="pf-select pf-mini" data-act="insgroup">${INS_ORDER.map(g => `<option value="${g}" ${g === S.insGroup ? 'selected' : ''}>${GROUP_LABEL[g]}</option>`).join('')}</select>
+            <span class="pf-muted" title="${S.insGroup === 'all' ? 'Arena, Co-op vs AI and the other non-5v5 modes are not included. CS, gold, vision, damage per minute and deaths per 10 minutes use Summoner’s Rift games only.' : ''}">${I && I.n ? `${I.n} ${esc(GROUP_LABEL[S.insGroup] || '')} games${S.champFilter ? ` on <b>${esc(champName(S.champFilter))}</b>` : ''} this season (cached on this PC)${S.insGroup === 'all' ? ' · no Arena, no Co-op vs AI' : ''}` : ''}</span>${champFilterChip()}<span class="pf-grow"></span>
             <button class="pf-btn pf-small" data-act="insreload">Recalculate</button></div>`;
         if (!I || S.insLoading) { el.innerHTML = head + '<div class="pf-muted pf-pad">Crunching your games…</div>'; return; }
         if (I.error) { el.innerHTML = head + `<div class="pf-muted pf-pad">${esc(I.error)}</div>`; return; }
@@ -426,33 +480,38 @@
         const o = I.overall, L = I.lane, H = I.habits;
         const streak = H.streak ? `${H.streak.n} ${H.streak.win ? 'win' : 'loss'}${H.streak.n === 1 ? '' : (H.streak.win ? 's' : 'es')} in a row` : '';
         let html = head + goals + `<div class="pf-tiles">
-            ${tile('Win rate', fmtPct(o.wr, 1), `${o.w}W ${o.g - o.w}L`, wrCls(o.wr))}
-            ${tile('KDA', o.kda == null ? 'Perfect' : o.kda.toFixed(2), `${o.k.toFixed(1)} / ${o.d.toFixed(1)} / ${o.a.toFixed(1)}`)}
+            ${tile('Win rate' + help('ins-tiles'), fmtPct(o.wr, 1), `${o.w}W ${o.g - o.w}L${winRange(o)}`, rateCls(o.w, o.g), '95% range of your true win rate. Green or red only when the whole range is above or below 50%.')}
+            ${tile('KDA', o.kda == null ? '–' : o.kda.toFixed(2), `${o.k.toFixed(1)} / ${o.d.toFixed(1)} / ${o.a.toFixed(1)}`, '', '(kills + assists) / max(deaths, 1), the same everywhere in the Profile')}
             ${tile('Kill participation', fmtPct(o.kp), 'of team kills')}
-            ${tile('Damage share', fmtPct(o.share, 1), `${Math.round(o.dmgMin)} dmg/min`, '', 'Your share of your team’s damage to champions')}
+            ${tile('Damage share', fmtPct(o.share, 1), `${Math.round(o.dmgMin)} dmg/min`, '', 'Your share of your team’s damage to champions. Damage per minute uses Summoner’s Rift minutes when the selection has any.')}
             ${tile('Gold / min', o.goldMin == null ? '–' : Math.round(o.goldMin), o.csMin == null ? 'no Summoner’s Rift games' : `${o.csMin.toFixed(1)} CS/min`, '', 'CS, gold and vision per minute use Summoner’s Rift games only')}
             ${tile('Vision / min', o.visMin == null ? '–' : o.visMin.toFixed(2), 'vision score', '', 'Summoner’s Rift games only')}
-            ${tile('Deaths / 10 min', o.deaths10.toFixed(2), 'lower is better')}
+            ${tile('Deaths / 10 min', o.deaths10.toFixed(2), 'lower is better', '', 'Summoner’s Rift minutes when the selection has any Rift game')}
             ${tile('DD Score' + help('dd-score'), o.score == null ? '–' : o.score.toFixed(2), `${o.mvp} MVP · ${o.ace} ACE`, o.score == null ? '' : scoreCls(o.score), SCORE_TIP)}
-            ${tile('Streak', streak || '–', `${H.sessions} sessions, ${H.avgSession.toFixed(1)} games each`, H.streak ? (H.streak.win ? 'pf-pos' : 'pf-neg') : '')}</div>`;
-        html += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Form</span><span class="pf-muted">last ${I.trend.length} games</span></div>${formChart(I.trend)}</div>`;
+            ${tile('Recent run', streak || '–', `${H.sessions} sessions, ${H.avgSession.toFixed(1)} games each`, '', 'Neutral on purpose: a short run of the same result is well inside normal luck')}</div>`;
+        html += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Form ${help('ins-form')}</span><span class="pf-muted">last ${I.trend.length} games</span></div>${formChart(I.trend)}</div>`;
         html += `<div class="pf-ins-grid">`;
-        html += `<div class="pf-card"><div class="pf-card-h"><span>Roles</span></div><table class="pf-ctable"><thead><tr><th class="l">Role</th><th>Games</th><th>WR</th><th>KDA</th><th>DD</th></tr></thead><tbody>
-            ${I.roles.map(r => `<tr><td class="l">${POS_LABEL[r.pos] || r.pos}</td><td>${r.g}</td><td class="${wrCls(r.wr)}">${fmtPct(r.wr)}</td><td>${r.kda == null ? 'Perfect' : r.kda.toFixed(2)}</td><td class="${r.score == null ? '' : scoreCls(r.score)}">${r.score == null ? '–' : r.score.toFixed(1)}</td></tr>`).join('') || '<tr><td class="l pf-muted" colspan="5">No positions recorded</td></tr>'}</tbody></table></div>`;
-        html += `<div class="pf-card"><div class="pf-card-h"><span>Lane vs your opponent</span><span class="pf-muted">${L.n} games</span></div>
-            ${L.n ? `<div class="pf-lane-sum">Ahead in gold at the end in <b class="${wrCls(L.aheadGold)}">${fmtPct(L.aheadGold)}</b> of games · average <b class="${L.avgGold >= 0 ? 'pf-pos' : 'pf-neg'}">${L.avgGold >= 0 ? '+' : ''}${Math.round(L.avgGold)}</b> gold, ${L.avgCs >= 0 ? '+' : ''}${L.avgCs.toFixed(0)} CS
-              <br>Win rate when ahead <b class="${wrCls(L.wrAhead)}">${fmtPct(L.wrAhead)}</b> · when behind <b class="${wrCls(L.wrBehind)}">${fmtPct(L.wrBehind)}</b></div>
-              <div class="pf-opps">${L.opponents.map(x => `<div class="pf-opp" title="${esc(champName(x.c))}: ${x.g} games, ${x.w} won, ${Math.round(x.gold)} average gold difference">${icon(champImg(x.c), 'pf-pimg', champName(x.c))}<b class="${wrCls(x.wr)}">${fmtPct(x.wr)}</b><span>${x.g}g</span></div>`).join('')}</div>
-              <div class="pf-muted pf-foot">Most-met lane opponents (your win rate against them). End-of-game gold includes everything after lane.</div>` : '<div class="pf-muted">No games with a known lane opponent.</div>'}</div>`;
-        html += `<div class="pf-card"><div class="pf-card-h"><span>Habits</span><span class="pf-muted">tilt, sessions, timing</span></div>
-            <div class="pf-tilt">After a win: <b class="${wrCls(H.afterWin.wr)}">${H.afterWin.n ? fmtPct(H.afterWin.wr) : '–'}</b> <span class="pf-muted">(${H.afterWin.n})</span> · after a loss: <b class="${wrCls(H.afterLoss.wr)}">${H.afterLoss.n ? fmtPct(H.afterLoss.wr) : '–'}</b> <span class="pf-muted">(${H.afterLoss.n})</span>
-              ${H.afterWin.n >= 10 && H.afterLoss.n >= 10 && H.afterWin.wr - H.afterLoss.wr >= 0.08 ? '<div class="pf-warn">You win clearly less right after a loss: a short break may pay off.</div>' : ''}</div>
+        html += `<div class="pf-card"><div class="pf-card-h"><span>Roles ${help('ins-tiles')}</span></div><table class="pf-ctable"><thead><tr><th class="l">Role</th><th>Games</th><th>WR</th><th>KDA</th><th>DD</th></tr></thead><tbody>
+            ${I.roles.map(r => `<tr><td class="l">${POS_LABEL[r.pos] || r.pos}</td><td>${r.g}</td><td class="${rateCls(r.w, r.g)}" title="${r.g} games${winRange(r)}">${fmtPct(r.wr)}</td><td>${r.kda == null ? '–' : r.kda.toFixed(2)}</td><td class="${r.score == null ? '' : scoreCls(r.score)}">${r.score == null ? '–' : r.score.toFixed(1)}</td></tr>`).join('') || '<tr><td class="l pf-muted" colspan="5">No positions recorded</td></tr>'}</tbody></table></div>`;
+        html += `<div class="pf-card"><div class="pf-card-h"><span>Lane vs your opponent ${help('ins-lane')}</span><span class="pf-muted">${L.n} games</span></div>
+            ${L.n ? `<div class="pf-lane-sum">Ahead in gold at the end in <b>${fmtPct(L.aheadGold)}</b> of games · average <b class="${L.avgGold >= 0 ? 'pf-pos' : 'pf-neg'}">${L.avgGold >= 0 ? '+' : ''}${Math.round(L.avgGold)}</b> gold, ${L.avgCs >= 0 ? '+' : ''}${L.avgCs.toFixed(0)} CS
+              </div>
+              <div class="pf-opps">${L.opponents.map(x => `<div class="pf-opp" title="${esc(champName(x.c))}: ${x.g} games, ${x.w} won, ${Math.round(x.gold)} average gold difference">${icon(champImg(x.c), 'pf-pimg', champName(x.c))}<b class="${rateCls(x.w, x.g)}">${fmtPct(x.wr)}</b><span>${x.g}g</span></div>`).join('')}</div>
+              <div class="pf-muted pf-foot">Most-met lane opponents (your win rate against them; read the games next to it). End-of-game gold includes everything after lane and follows the result, so it says who won more than who won lane.</div>` : '<div class="pf-muted">No games with a known lane opponent.</div>'}</div>`;
+        // after a win vs after a loss: a two-proportion z test (pooled standard error under 'no difference'), 10+ games in each group
+        const aw = H.afterWin, al = H.afterLoss;
+        const tiltEv = (() => { if (!(aw.n >= 10 && al.n >= 10) || !window.DD.evidence) return null; const pp = (aw.w + al.w) / (aw.n + al.n), se = Math.sqrt(pp * (1 - pp) * (1 / aw.n + 1 / al.n)); return window.DD.evidence(aw.wr - al.wr, se); })();
+        const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'this PC'; } catch (e) { return 'this PC'; } })();
+        html += `<div class="pf-card"><div class="pf-card-h"><span>Habits ${help('ins-habits')}</span><span class="pf-muted">sessions, timing</span></div>
+            <div class="pf-tilt">After a win: <b>${aw.n ? fmtPct(aw.wr) : '–'}</b> <span class="pf-muted">(${aw.n})</span> · after a loss: <b>${al.n ? fmtPct(al.wr) : '–'}</b> <span class="pf-muted">(${al.n})</span>
+              ${tiltEv && tiltEv.dir > 0 ? '<div class="pf-warn">You win less right after a loss, and the gap is larger than luck usually makes it. A short break may be worth trying.</div>' : tiltEv && tiltEv.dir < 0 ? '<div class="pf-muted pf-foot">You win more right after a loss than after a win. No sign of tilt.</div>' : '<div class="pf-muted pf-foot">' + (aw.n >= 10 && al.n >= 10 ? 'No difference beyond luck between the two.' : 'Needs 10 games after a win and 10 after a loss.') + '</div>'}</div>
             <div class="pf-sub-h">Game in session</div>${rateBars(H.sessionPos)}
-            <div class="pf-sub-h">Time of day</div>${rateBars(H.timeOfDay)}
-            <div class="pf-sub-h">Game length</div>${rateBars(H.length)}</div>`;
+            <div class="pf-sub-h" title="Hours use this PC's clock (${esc(tz)}), whoever's profile this is">Time of day (${esc(tz)})</div>${rateBars(H.timeOfDay)}
+            <div class="pf-sub-h">Game length</div>${rateBars(H.length)}
+            <div class="pf-muted pf-foot">Grey: under 10 games or within normal luck. Colour only when the range is clear of 50%.</div></div>`;
         html += `</div>`;
         html += `<div class="pf-ins-grid">${vsLaneCard(I.vsLane)}${curveCard(I.curve)}${lengthCard()}${onOwnProfile() ? lpCard() : ''}</div>`;
-        html += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Champions</span><span class="pf-muted">click a column to sort · click a portrait for builds</span></div>${champTable(I.champions)}</div>`;
+        html += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Champions ${help('ins-tiles')}</span><span class="pf-muted">click a column to sort · click a portrait for builds</span></div>${champTable(I.champions)}</div>`;
         html += backtestCard();
         const typing = saveTyping();
         el.innerHTML = html;
@@ -468,7 +527,7 @@
             ${tile('Average placement', A.avgPlace.toFixed(2), `1st is best, ${ordinal(A.places || 8)} is worst`, A.avgPlace <= mid ? 'pf-pos' : 'pf-neg', `The middle of the field is ${mid}`)}
             ${tile('Top-half rate', fmtPct(A.topHalf), `placed in the better half (${halfText} teams)`, wrCls(A.topHalf))}
             ${tile('1st place', A.firsts, `${fmtPct(A.n ? A.firsts / A.n : null)} of games`)}
-            ${tile('KDA', A.kda == null ? 'Perfect' : A.kda.toFixed(2), 'kills + assists per death')}</div>`;
+            ${tile('KDA', A.kda == null ? '–' : A.kda.toFixed(2), 'kills + assists per death')}</div>`;
         h += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Placements</span><span class="pf-muted">how often you finished in each place</span></div>
             <div class="pf-arena-dist">${A.dist.map((n, i) => `<div title="${ordinal(i + 1)}: ${n} game${n === 1 ? '' : 's'}"><span>${n}</span><i class="${i < (A.places || 8) / 2 ? 'w' : 'l'}" style="height:${Math.round(n / max * 70)}px"></i><b>${ordinal(i + 1)}</b></div>`).join('')}</div></div>`;
         h += `<div class="pf-card pf-wide"><div class="pf-card-h"><span>Champions</span><span class="pf-muted">click a portrait for builds</span></div>
@@ -480,16 +539,21 @@
         return h;
     }
     // Strengths and areas to improve (iTero-style coaching): your stats minus your lane opponent's in the same games
+    // Each stat's verdict uses DD.evidence: a t test (n - 2 degrees of freedom, profile-insights.js) at 95% across the 6 stats tested together
+    // (Sidak), and an effect of at least a fifth of the stat's spread within a result. The estimate is stratified by result (wins and losses weigh equally).
     function vsLaneCard(V) {
         if (!V) return '';
+        const ev = s => (s.mean == null || !window.DD.evidence ? null : window.DD.evidence(s.good, s.se, { nTests: V.stats.length, df: s.df, minDiff: (s.minEffect || 0.2) * s.sd }));
+        const rows = V.stats.map(s => { const e = ev(s); return { ...s, verdict: !e || !e.real ? 'even' : s.good > 0 ? 'strength' : 'weakness' }; });
+        const strengths = rows.filter(s => s.verdict === 'strength').sort((a, b) => b.effect - a.effect), weaknesses = rows.filter(s => s.verdict === 'weakness').sort((a, b) => a.effect - b.effect);
         const fmt = (s, v) => `${v >= 0 ? '+' : ''}${s.k === 'kp' ? v.toFixed(1) : v.toFixed(s.digits)}${s.unit}`;
         const line = s => `<div class="pf-vs ${s.verdict}"><span>${esc(s.label)}</span><b class="${s.verdict === 'strength' ? 'pf-pos' : s.verdict === 'weakness' ? 'pf-neg' : ''}">${s.mean == null ? '–' : fmt(s, s.mean)}</b>
-            <em>${s.mean == null ? `needs ${8} games` : `better in ${Math.round(s.ahead * 100)}% of games`}</em></div>`;
-        const st = V.strengths.map(s => esc(s.label.toLowerCase())), wk = V.weaknesses.map(s => esc(s.label.toLowerCase()));
+            <em>${s.mean == null ? 'needs 8 games, 3+ wins and 3+ losses' : `better in ${Math.round(s.ahead * 100)}% of games`}</em></div>`;
+        const st = strengths.map(s => esc(s.label.toLowerCase())), wk = weaknesses.map(s => esc(s.label.toLowerCase()));
         const sum = !V.n ? '' : `<div class="pf-vs-sum">${st.length ? `<b class="pf-pos">Strengths:</b> ${st.join(', ')}. ` : ''}${wk.length ? `<b class="pf-neg">Work on:</b> ${wk.join(', ')}.` : ''}${!st.length && !wk.length ? 'Level with your lane opponents in every stat (no gap is clearly beyond noise).' : ''}</div>`;
-        return `<div class="pf-card"><div class="pf-card-h"><span>Strengths and areas to improve</span><span class="pf-muted">you minus your lane opponent · ${V.n} games</span></div>
-            ${V.n ? sum + V.stats.map(line).join('') : '<div class="pf-muted">No games with a known lane opponent yet.</div>'}
-            <div class="pf-muted pf-foot">Per minute where it applies. Marked green / red only when the gap is a real one: at least a fifth of its game-to-game spread and twice its noise. Your opponents are the same rank as you, so this is a fair yardstick.</div></div>`;
+        return `<div class="pf-card"><div class="pf-card-h"><span>Strengths and areas to improve ${help('ins-lane')}</span><span class="pf-muted">you minus your lane opponent · ${V.n} games</span></div>
+            ${V.n ? sum + rows.map(line).join('') : '<div class="pf-muted">No games with a known lane opponent yet.</div>'}
+            <div class="pf-muted pf-foot">Per minute where it applies. End-of-game numbers follow the result, so the gap is measured within your wins and within your losses and averaged. Marked only when it is a real one: at least a fifth of its spread and clearly beyond luck even after testing six stats at once. Your opponents are the same rank as you, so this is a fair yardstick.</div></div>`;
     }
     // Learning curve (leagueofgraphs-style): win rate by how many times you had played the champion
     // ---------- goals (your own profile): CS / min, deaths / 10 min and vision / min per role, today / last 7 days / season ----------
@@ -523,20 +587,22 @@
         const G = goalData();
         if (!G) return '';
         const set = (S.goals && S.goals[G.role]) || {};
-        const cell = (v, key, target, better, dec) => {
+        // The Season column is the reference the default targets come from, so it is never coloured (P16); Today and Last 7 days are
+        // coloured only from 5+ games (one game is noise: "target met" would be luck)
+        const cell = (v, key, target, better, dec, games, neutral) => {
             if (v == null || !isFinite(v)) return '<td class="pf-muted">–</td>';
-            const hit = target == null ? null : better > 0 ? v >= target : v <= target;
-            return `<td class="${hit == null ? '' : hit ? 'pf-pos' : 'pf-neg'}">${v.toFixed(dec)}</td>`;
+            const hit = target == null || neutral ? null : better > 0 ? v >= target : v <= target;
+            return `<td class="${neutral ? '' : games < 5 ? 'pf-muted' : hit == null ? '' : hit ? 'pf-pos' : 'pf-neg'}"${!neutral && games < 5 ? ' title="Under 5 games: too few to judge"' : ''}>${v.toFixed(dec)}</td>`;
         };
         const rowsHtml = GOAL_METRICS.map(([key, label, dec, better]) => {
             const target = set[key] != null ? set[key] : defaultGoal(key, G.season, G.role);
             if (target == null) return '';
             return `<tr><td class="l">${label}<span class="pf-muted"> ${better > 0 ? '(higher is better)' : '(lower is better)'}</span></td>
               <td><input class="pf-goal-in" type="number" step="${dec === 2 ? '0.05' : '0.1'}" min="0" data-act="goal" data-k="${key}" data-role="${G.role}" value="${target}" title="Your target${set[key] == null ? ' (suggested: a small step from your season average; type your own)' : ''}"></td>
-              ${cell(G.today[key], key, target, better, dec)}${cell(G.week[key], key, target, better, dec)}${cell(G.season[key], key, target, better, dec)}</tr>`;
+              ${cell(G.today[key], key, target, better, dec, G.today.g)}${cell(G.week[key], key, target, better, dec, G.week.g)}${cell(G.season[key], key, target, better, dec, G.season.g, true)}</tr>`;
         }).join('');
         const sel = G.roles.length > 1 ? `<select class="pf-select pf-mini" data-act="goalrole">${G.roles.map(p => `<option value="${p}"${p === G.role ? ' selected' : ''}>${POS_LABEL[p]}</option>`).join('')}</select>` : `<span class="pf-muted">${POS_LABEL[G.role]}</span>`;
-        return `<div class="pf-card pf-wide pf-goals"><div class="pf-card-h"><span>Goals</span>${sel}<span class="pf-muted">Summoner’s Rift games · green = target met</span></div>
+        return `<div class="pf-card pf-wide pf-goals"><div class="pf-card-h"><span>Goals ${help('ins-goals')}</span>${sel}<span class="pf-muted">Summoner’s Rift games · green = target met (Today and 7 days from 5 games)</span></div>
             <table class="pf-ctable"><thead><tr><th class="l">Target</th><th>Goal</th><th>Today (${G.today.g || 0})</th><th>Last 7 days (${G.week.g || 0})</th><th>Season (${G.season.g})</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
     }
     async function loadGoals() { try { const s = await window.electronAPI.getSettings(); S.goals = (s && s.goals) || {}; } catch (e) { S.goals = {}; } }
@@ -558,21 +624,22 @@
         if (rows.length < 10) return '';
         const b = LEN_BUCKETS.map(([label, lo, hi]) => { const g = rows.filter(r => r.dur / 60 >= lo && r.dur / 60 < hi); return { label, n: g.length, w: g.filter(r => r.w).length }; });
         const max = Math.max(...b.map(x => x.n), 1);
-        const wilson = (w, n) => { const p = w / n, z = 1.96, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [Math.max(0, c - h), Math.min(1, c + h)]; };
+        const zLen = zFamily(LEN_BUCKETS.length);   // seven buckets are tested at once: a wider range (about 99%) keeps one from lighting up by chance
+        const wilson = (w, n) => { const p = w / n, z = zLen, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d; return [Math.max(0, c - h), Math.min(1, c + h)]; };
         const range = x => {
             if (!x.n) return '–';
             const [lo, hi] = wilson(x.w, x.n), cls = lo > 0.5 ? ' pos' : hi < 0.5 ? ' neg' : '';
-            return `<span class="pf-ci" title="95% range: your true win rate at this length is likely between ${fmtPct(lo)} and ${fmtPct(hi)}"><span class="pf-ci-bar${cls}" style="left:${(lo * 100).toFixed(1)}%;width:${Math.max(1, (hi - lo) * 100).toFixed(1)}%"></span></span>${Math.round(lo * 100)}–${fmtPct(hi)}`;
+            return `<span class="pf-ci" title="~99% range (seven buckets at once): your true win rate at this length is likely between ${fmtPct(lo)} and ${fmtPct(hi)}"><span class="pf-ci-bar${cls}" style="left:${(lo * 100).toFixed(1)}%;width:${Math.max(1, (hi - lo) * 100).toFixed(1)}%"></span></span>${Math.round(lo * 100)}–${fmtPct(hi)}`;
         };
         return `<div class="pf-card"><div class="pf-card-h"><span>By game length ${help('length-wr')}</span><span class="pf-muted">${rows.length} games · minutes</span></div>
-            <table class="pf-ctable"><thead><tr><th class="l">Length</th><th>Games</th><th>W-L</th><th>WR</th><th class="l">95% range</th></tr></thead><tbody>
-            ${b.map(x => `<tr><td class="l">${x.label}<span class="pf-lenbar" style="width:${Math.round(x.n / max * 60)}px"></span></td><td>${x.n}</td><td>${x.n ? `${x.w}-${x.n - x.w}` : '–'}</td><td class="${x.n >= 10 ? wrCls(x.w / x.n) : 'pf-muted'}">${x.n ? fmtPct(x.w / x.n) : '–'}</td><td class="l pf-muted pf-nowrap">${range(x)}</td></tr>`).join('')}</tbody></table>
-            <div class="pf-muted pf-foot">Grey: under 10 games, too few to read anything into. 95% range: where your true win rate at that length most likely is (the tick is 50%). Green or red only when the whole range is above or below 50%.</div></div>`;
+            <div class="pf-tscroll"><table class="pf-ctable"><thead><tr><th class="l">Length</th><th>Games</th><th>W-L</th><th>WR</th><th class="l">99% range</th></tr></thead><tbody>
+            ${b.map(x => `<tr><td class="l">${x.label}<span class="pf-lenbar" style="width:${Math.round(x.n / max * 40)}px"></span></td><td>${x.n}</td><td>${x.n ? `${x.w}-${x.n - x.w}` : '–'}</td><td class="${x.n >= 10 ? rateCls(x.w, x.n, zLen) : 'pf-muted'}">${x.n ? fmtPct(x.w / x.n) : '–'}</td><td class="l pf-muted pf-nowrap">${range(x)}</td></tr>`).join('')}</tbody></table></div>
+            <div class="pf-muted pf-foot">Grey: under 10 games, too few to read anything into. 99% range (wider because seven lengths are compared at once): where your true win rate at that length most likely is. Green or red only when the whole range is above or below 50%.</div></div>`;
     }
     function curveCard(C) {
         if (!C || !C.some(b => b.n)) return '';
-        return `<div class="pf-card"><div class="pf-card-h"><span>Learning curve</span><span class="pf-muted">your win rate by game number on a champion</span></div>${rateBars(C)}
-            <div class="pf-muted pf-foot">Counted among the games saved here, oldest first: "Games 1–3" are your first three saved games on each champion. A big jump from the first games to later ones means new picks cost you games.</div></div>`;
+        return `<div class="pf-card"><div class="pf-card-h"><span>Learning curve ${help('ins-curve')}</span><span class="pf-muted">your win rate by game number on a champion</span></div>${rateBars(C)}
+            <div class="pf-muted pf-foot">Counted among the games saved here, oldest first: "Games 1–3" are your first three saved games on each champion. Careful: you tend to keep the champions you win on, so later games look better partly because the losers were dropped. Read a jump as a hint, not proof.</div></div>`;
     }
     // LP history (op.gg / dpm.lol style): your LP change per ranked game, recorded from the League client
     async function loadLp() {
@@ -592,13 +659,13 @@
         const TIERS = ['IRON', 'BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'EMERALD', 'DIAMOND'], DIV = { IV: 0, III: 1, II: 2, I: 3 };
         const score = x => (TIERS.indexOf(x.tier) >= 0 ? TIERS.indexOf(x.tier) * 400 + (DIV[x.rank] || 0) * 100 + Math.min(99, x.lp) : 2800 + x.lp);
         const pts = list.slice(-60), ys = pts.map(e => score(e.after));
-        const lo = Math.min(...ys) - 20, hi = Math.max(...ys) + 20, W = 520, H = 120, P = 18;
+        const lo = Math.min(...ys) - 20, hi = Math.max(...ys) + 20, W = 520, H = 150, P = 18;
         const x = i => P + (pts.length < 2 ? (W - 2 * P) / 2 : i * (W - 2 * P) / (pts.length - 1)), y = v => H - P - (v - lo) / Math.max(1, hi - lo) * (H - 2 * P);
         const path = ys.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
         const lines = [];
         for (let t = Math.ceil(lo / 100) * 100; t <= hi; t += 100) lines.push(`<line x1="${P}" x2="${W - P}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" class="mid"/><text x="${W - P + 2}" y="${(y(t) + 3).toFixed(1)}" class="lab">${t >= 2800 ? 'M+' : TIERS[Math.floor(t / 400)][0] + (4 - (Math.floor(t / 100) % 4))}</text>`);
         const last = pts[pts.length - 1], net = pts.reduce((t, e) => t + (e.delta || 0), 0);
-        return `<div class="pf-card"><div class="pf-card-h"><span>LP history</span><span class="pf-muted">${q === 'RANKED_FLEX_SR' ? 'Flex' : 'Solo/Duo'} · last ${pts.length} recorded</span></div>
+        return `<div class="pf-card"><div class="pf-card-h"><span>LP history ${help('ins-lp')}</span><span class="pf-muted">${q === 'RANKED_FLEX_SR' ? 'Flex' : 'Solo/Duo'} · last ${pts.length} recorded</span></div>
             <svg class="pf-form pf-lp" viewBox="0 0 ${W + 24} ${H}">${lines.join('')}<path d="${path}" class="roll"/>${pts.map((e, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(ys[i]).toFixed(1)}" r="3" class="${e.dodge ? 'b' : e.win ? 'w' : 'l'}"><title>${e.dodge ? 'Dodge' : e.win ? 'Win' : 'Loss'} ${e.delta == null ? '' : (e.delta >= 0 ? '+' : '') + e.delta + ' LP'} · ${esc(new Date(e.at).toLocaleString())}</title></circle>`).join('')}</svg>
             <div class="pf-lp-sum">Now <b>${esc(rankTxt(last.after))} ${last.after.lp} LP</b> · net <b class="${net >= 0 ? 'pf-pos' : 'pf-neg'}">${net >= 0 ? '+' : ''}${net} LP</b> over these games
               · last: ${pts.slice(-8).reverse().map(e => `<span class="${e.delta >= 0 ? 'pf-pos' : 'pf-neg'}">${e.delta == null ? '?' : (e.delta >= 0 ? '+' : '') + e.delta}${e.dodge ? ' (dodge)' : ''}</span>`).join(' ')}</div></div>`;
@@ -916,14 +983,16 @@
         if (!m || Date.now() - m.end > POSTGAME_MS) return '';
         const me = m.players.find(p => p.puuid === S.profile.puuid);
         if (!me) return '';
-        const rows = ((S.ledger && S.ledger.rows) || []).filter(r => qIn('all', r.q));   // never Arena / Swarm
-        const avg = k => rows.length ? rows.reduce((t, r) => t + (r[k] || 0), 0) / rows.length : null;
-        const kda = (k, d, a) => d ? (k + a) / d : k + a;
-        const avgKda = rows.length ? kda(avg('k'), avg('d'), avg('a')) : null;
-        const srRows = rows.filter(r => isSr(r.q));   // CS / min is compared with your Summoner's Rift games, and only for a Summoner's Rift game
-        const csMin = me.cs / (m.dur / 60), avgCs = isSr(m.queueId) && srRows.length ? srRows.reduce((t, r) => t + r.cs, 0) / Math.max(1, srRows.reduce((t, r) => t + r.dur, 0) / 60) : null;
-        const scs = S.matches.map(x => (x.players.find(p => p.puuid === S.profile.puuid) || {}).sc).filter(v => typeof v === 'number');
-        const avgSc = scs.length ? scs.reduce((a, b) => a + b, 0) / scs.length : null;
+        // "Your usual": ONE baseline set for every number on this card (maths audit P5 / P15): the season's games of the SAME queue as
+        // this game (ARAM is not compared with the Rift), never the game being judged, and nothing under 5 games.
+        const rows = ((S.ledger && S.ledger.rows) || []).filter(r => qIn('all', r.q) && r.q === m.queueId && r.id !== m.id && !r.rm);   // never Arena / Swarm
+        const usual = rows.length >= 5 ? rows : [];
+        const avg = k => usual.length ? usual.reduce((t, r) => t + (r[k] || 0), 0) / usual.length : null;
+        const kda = kdaNum;
+        const avgKda = usual.length ? kda(avg('k'), avg('d'), avg('a')) : null;
+        const csMin = me.cs / (m.dur / 60), avgCs = isSr(m.queueId) && usual.length ? usual.reduce((t, r) => t + r.cs, 0) / Math.max(1, usual.reduce((t, r) => t + r.dur, 0) / 60) : null;
+        const scs = S.matches.filter(x => x.id !== m.id && x.queueId === m.queueId && !x.remake).map(x => (x.players.find(p => p.puuid === S.profile.puuid) || {}).sc).filter(v => typeof v === 'number');
+        const avgSc = scs.length >= 5 ? scs.reduce((a, b) => a + b, 0) / scs.length : null;
         const W = whoT();
         const cmp = (v, a, fmt, better = 1) => a == null ? '' : `<span class="${(v - a) * better >= 0 ? 'pf-pos' : 'pf-neg'}">${(v - a) >= 0 ? '+' : ''}${fmt(v - a)}</span> vs ${W.your} usual`;
         // draft check (once per game, asynchronously)
@@ -979,7 +1048,7 @@
             <div class="pf-m-info"><b class="pf-q">${esc(qn)}</b>${m.src === 'lcu' ? '<span class="pf-src-lcu" title="Recorded from the League client after the game: Riot’s API does not return this mode">from the client</span>' : ''}<span>${ago(m.end)}</span><span class="pf-res">${m.remake ? 'Remake' : arena && me.plc ? ordinal(me.plc) + ' place' : me.win ? 'Victory' : 'Defeat'} &middot; ${fmtDur(m.dur)}</span>${scoreChip(me)}</div>
             <div class="pf-m-champ"><div class="pf-champ-wrap" data-pos="${esc(me.pos || '')}">${icon(champImg(me.champId), 'pf-champ', champName(me.champId))}<span class="pf-clvl">${me.lvl}</span></div>
               <div class="pf-sr">${spellImg(me.s1)}${spellImg(me.s2)}</div><div class="pf-sr">${runeImg(me.keystone, 'pf-rune')}${runeImg(me.sStyle, 'pf-rune pf-rune2')}</div></div>
-            <div class="pf-m-kda"><div class="pf-kdaline"><b>${me.k}</b> / <b class="pf-neg">${me.d}</b> / <b>${me.a}</b></div><div class="pf-muted">${kdaRatio(me.k, me.d, me.a)}${me.d === 0 && me.k + me.a > 0 ? '' : ':1'} KDA</div>${me.multi >= 2 ? `<span class="pf-multi">${['', '', 'Double', 'Triple', 'Quadra', 'Penta'][Math.min(me.multi, 5)]} kill</span>` : ''}</div>
+            <div class="pf-m-kda"><div class="pf-kdaline"><b>${me.k}</b> / <b class="pf-neg">${me.d}</b> / <b>${me.a}</b></div><div class="pf-muted">${kdaRatio(me.k, me.d, me.a)}:1 KDA</div>${me.multi >= 2 ? `<span class="pf-multi">${['', '', 'Double', 'Triple', 'Quadra', 'Penta'][Math.min(me.multi, 5)]} kill</span>` : ''}</div>
             <div class="pf-m-stats">${arena ? `<span>Damage ${num(me.dmg)}</span><span>Gold ${num(me.gold)}</span>` : `<span>KP ${me.kp}%</span><span>CS ${me.cs} (${cspm})</span><span>Vision ${me.vis}</span>`}</div>
             <div class="pf-m-items">${me.items.slice(0, 6).map(itemImg).join('')}<span class="pf-trink">${itemImg(me.items[6])}</span></div>
             <div class="pf-m-players">${arena ? mates : teams.map(t => col(teamOf(t))).join('')}</div>
@@ -988,10 +1057,73 @@
     }
     // ---------- DD Score display ----------
     const scoreCls = v => v >= 8 ? 'sc-top' : v >= 6 ? 'sc-good' : v >= 4.5 ? 'sc-mid' : 'sc-low';
-    function scoreChip(p) {
+    // ddx: { id, i, open } makes the chip a button that opens "why this score" under the player's row (scoreboard)
+    function scoreChip(p, ddx) {
         if (typeof p.sc !== 'number') return '';
         const b = p.bd === 'MVP' || p.bd === 'ACE' ? p.bd : '';
-        return `<span class="pf-score" title="${esc(SCORE_TIP)}"><b class="${scoreCls(p.sc)}">${p.sc.toFixed(1)}</b>${b ? `<i class="pf-badge ${b.toLowerCase()}">${b}</i>` : `<em>${esc(p.bd || '')}</em>`}</span>`;
+        const inner = `<b class="${scoreCls(p.sc)}">${p.sc.toFixed(1)}</b>${b ? `<i class="pf-badge ${b.toLowerCase()}">${b}</i>` : `<em>${esc(p.bd || '')}</em>`}`;
+        if (ddx && window.DDScoreMath) return `<button type="button" class="pf-score pf-score-btn${ddx.open ? ' on' : ''}" data-act="ddx" data-id="${esc(ddx.id)}" data-i="${ddx.i}" title="Why this score? Click for the breakdown" aria-expanded="${ddx.open ? 'true' : 'false'}">${inner}<span class="pf-ddx-caret">${ddx.open ? '&#9650;' : '&#9660;'}</span></button>`;
+        return `<span class="pf-score" title="${esc(SCORE_TIP)}">${inner}</span>`;
+    }
+    // "Why this score": the nine parts of the DD Score for player i of match m, what each is measured against, and how many score
+    // points it adds or takes away compared with a typical player of the same role in this game (profile-score.js ddScoreBreakdown;
+    // the effects add up to the score).
+    const DDX_LABEL = { kda: 'KDA', kp: 'Kill participation', dmg: 'Damage to champions', tank: 'Damage absorbed', gold: 'Gold', cs: 'CS per minute', vis: 'Vision per minute', obj: 'Objective damage', surv: 'Deaths' };
+    const DDX_WHAT = { kda: '(kills + 0.8 × assists + 1) / (deaths + 1)', kp: 'share of the team\'s kills', dmg: 'damage dealt to champions', tank: 'damage taken + self-mitigated', gold: 'gold earned',
+        cs: 'minions and monsters per minute', vis: 'vision score per minute', obj: 'damage to towers, dragons, barons...', surv: 'fewer deaths than the game average is better' };
+    function ddxHtml(m, i) {
+        const M = window.DDScoreMath, p = m.players[i];
+        if (!M || !p) return '';
+        const sr = (M.SR_QUEUES || GROUP_QUEUES.sr).includes(m.queueId);
+        // the model that scored this game (m.scm = its build time; 0 = scored without one). A game scored by an older model
+        // is explained with the current one (it is rescored when the list reloads)
+        const model = m.scm && S.scoreModel && S.scoreModel.usable ? S.scoreModel : null;
+        const b = M.ddScoreBreakdown(m.players, { dur: m.dur, remake: m.remake, sr, model }, i);
+        if (!b) return `<div class="pf-ddx pf-muted">No DD Score for this game (remake or not a 5v5 game).</div>`;
+        const role = b.role === 'ANY' ? null : (POS_LABEL[b.role] || b.role);
+        const group = role ? `both ${role}s` : 'the game';
+        // champion-aware comparison: what this champion (or its class, with few games) normally does in this position
+        const fac = b.fac && b.fac.level !== 'role' ? b.fac : null;
+        const who = fac ? (fac.level === 'champion' ? `${champName(p.champId)} ${role}` : `a ${fac.cls} ${role}`) : null;
+        const basis = !role ? 'Lane-less game: each part is compared with the whole game.'
+            : fac && fac.level === 'champion' ? `Compared with what <b>${esc(champName(p.champId))}</b> normally does as ${role} (${fac.n} games of it saved on this PC), not just any ${role}.`
+            : fac ? `Compared with a typical <b>${esc(fac.cls)}</b> ${role}: only ${fac.n} ${esc(champName(p.champId))} ${role} game${fac.n === 1 ? '' : 's'} saved on this PC, so its class stands in.`
+            : `Compared with a typical ${role}${S.scoreModel && S.scoreModel.usable ? '' : ' (champion-aware scoring starts once enough games are saved)'}.`;
+        const stale = m.scm && S.scoreModel && S.scoreModel.built !== m.scm;
+        const k1 = v => (v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : String(Math.round(v)));
+        const fmt = (key, v) => key === 'kda' ? v.toFixed(2) : key === 'kp' ? Math.round(v * 100) + '%' : key === 'cs' || key === 'vis' ? v.toFixed(1) : key === 'surv' ? (Math.round(v * 10) / 10).toString() : k1(v);
+        const you = x => x.key === 'kda' ? `${p.k}/${p.d}/${p.a} = ${fmt('kda', x.raw)}` : x.key === 'surv' ? `${p.d} death${p.d === 1 ? '' : 's'}` : x.key === 'cs' ? `${fmt('cs', x.raw)}/min` : x.key === 'vis' ? `${fmt('vis', x.raw)}/min` : fmt(x.key, x.raw);
+        const vs = x => x.norm == null ? 'not counted without lanes'
+            : who ? (x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${who}` : `${fmt(x.key === 'surv' ? 'surv' : x.key, x.norm)} expected for ${who} in this game`)
+            : x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${role}`
+            : x.key === 'surv' ? `${fmt('surv', x.norm)} average in the game`
+            : `${fmt(x.key, x.norm)} average of ${group}`;
+        const maxEff = Math.max(0.3, ...b.parts.map(x => Math.abs(x.effect)));
+        const rows = b.parts.map(x => {
+            const off = !(x.weight > 0);
+            const eff = off ? '' : `<span class="pf-ddx-bar"><i class="${x.effect >= 0 ? 'pos' : 'neg'}" style="width:${Math.round(Math.abs(x.effect) / maxEff * 50)}%;${x.effect >= 0 ? 'left:50%' : `right:50%`}"></i></span><b class="${x.effect >= 0.05 ? 'pos' : x.effect <= -0.05 ? 'neg' : ''}">${x.effect >= 0 ? '+' : '−'}${Math.abs(x.effect).toFixed(2)}</b>`;
+            return `<tr class="${off ? 'off' : ''}" title="${esc(DDX_WHAT[x.key])}"><td class="l">${DDX_LABEL[x.key]}</td><td>${esc(you(x))}</td><td class="l pf-muted">${esc(vs(x))}</td>` +
+                `<td>${off ? '–' : x.part.toFixed(2) + '×'}${x.capped ? ' <span class="pf-muted" title="Capped: higher counts the same">max</span>' : ''}</td><td>${off ? '0%' : Math.round(x.weight * 100) + '%'}</td><td class="pf-ddx-eff">${eff || '<span class="pf-muted">–</span>'}</td></tr>`;
+        }).join('');
+        const sorted = b.parts.filter(x => x.weight > 0).slice().sort((a, c) => c.effect - a.effect);
+        const ups = sorted.filter(x => x.effect >= 0.15).slice(0, 3), downs = sorted.filter(x => x.effect <= -0.15).reverse().slice(0, 3);
+        const list = xs => xs.map(x => `${DDX_LABEL[x.key].toLowerCase()} (${x.effect >= 0 ? '+' : '−'}${Math.abs(x.effect).toFixed(1)})`).join(', ');
+        const summary = [ups.length ? `<b class="pos">Lifted by</b> ${list(ups)}` : '', downs.length ? `<b class="neg">Held back by</b> ${list(downs)}` : ''].filter(Boolean).join(' &middot; ') || 'Close to typical on every part.';
+        const clamped = Math.round(Math.max(0, Math.min(10, b.unrounded)) * 10) / 10;
+        return `<div class="pf-ddx">
+            <div class="pf-ddx-h"><b>Why ${esc(p.name || champName(p.champId))} got <span class="${scoreCls(b.score)}">${b.score.toFixed(1)}</span></b>
+              <span class="pf-muted">${esc(champName(p.champId))}${role ? ' · ' + role : ''} · ${ordinal(b.rank)} of 10${b.badge === 'MVP' || b.badge === 'ACE' ? ' · ' + b.badge : ''}</span>${help('dd-score')}</div>
+            <div class="pf-ddx-sum">${summary}</div>
+            <div class="pf-ddx-basis pf-muted">${basis}${stale ? ' The champion data was updated since this list loaded: the score above may change when it reloads.' : ''}</div>
+            <table class="pf-ddx-t"><thead><tr><th class="l">Part</th><th>This player</th><th class="l">Compared with</th><th title="This player ÷ the comparison: 1.00× = typical">Ratio</th><th title="How much this part counts for ${role || 'a lane-less game'}">Weight</th><th title="Score points this part adds or takes away vs a typical ${role || 'player'}">Effect on score</th></tr></thead><tbody>${rows}</tbody></table>
+            <div class="pf-ddx-foot">
+              <span>Typical ${role || 'player'} in this game: <b>${b.typical.toFixed(1)}</b></span>
+              <span>Parts: <b>${(b.unrounded - b.typical - b.win) >= 0 ? '+' : '−'}${Math.abs(b.unrounded - b.typical - b.win).toFixed(1)}</b></span>
+              <span>Win bonus: <b>${b.win ? '+' + b.win.toFixed(1) : '0'}</b></span>
+              <span>= <b class="${scoreCls(b.score)}">${clamped.toFixed(1)}</b>${Math.abs(b.unrounded - clamped) > 0.06 ? ' <span class="pf-muted">(scores stop at 0 and 10)</span>' : ''}</span>
+            </div>
+            <p class="pf-muted pf-ddx-note">Each part is this player's number divided by the comparison (1.00× = typical), weighted for the role. The score compares the weighted total with the other 9 players: ${role ? `the same position on both teams sets the level${fac ? ', adjusted for how this champion usually plays (a tank is not expected to out-damage a carry)' : ''}, and a role calibration keeps every position averaging the same and earning a fair share of MVP / ACE` : 'without lanes, the whole game sets each "typical"'}. "Typical" depends on how close the game was, so the same stats can score differently in another game.</p>
+          </div>`;
     }
 
     // ---------- expanded match: Overview / Build / Analysis ----------
@@ -1022,10 +1154,11 @@
             const ps = m.players.filter(p => p.team === tid);
             return `<table class="pf-sb ${t.win ? 'win' : 'loss'}"><thead><tr><th class="l">${t.win ? 'Victory' : 'Defeat'} &middot; ${tid === 100 ? 'Blue' : 'Red'} team</th><th title="${esc(SCORE_TIP)}">DD Score</th><th>KDA</th><th>Damage</th><th>Gold</th><th>CS</th><th>Wards</th><th class="l">Items</th></tr></thead><tbody>
               ${ps.map(p => `<tr class="${p.puuid === me.puuid ? 'me' : ''}" data-pos="${esc(p.pos || '')}"><td class="l"><div class="pf-sb-p">${icon(champImg(p.champId), 'pf-pimg', champName(p.champId))}<span class="pf-lvl">${p.lvl}</span><span class="pf-sr2">${spellImg(p.s1)}${spellImg(p.s2)}</span>${playerLink(p)}</div></td>
-              <td>${scoreChip(p) || '<span class="pf-muted">-</span>'}</td>
+              <td>${scoreChip(p, { id: m.id, i: m.players.indexOf(p), open: S.ddx[m.id] === m.players.indexOf(p) }) || '<span class="pf-muted">-</span>'}</td>
               <td><b>${p.k}/${p.d}/${p.a}</b><div class="pf-muted">${kdaRatio(p.k, p.d, p.a)} &middot; ${p.kp}%</div></td>
               <td><div class="pf-bar"><i style="width:${pct(p.dmg, maxDmg)}%"></i></div>${num(p.dmg)}</td><td>${num(p.gold)}</td><td>${p.cs}</td>
-              <td>${p.vis}<div class="pf-muted">${p.cw}/${p.wp}/${p.wk}</div></td><td class="l"><div class="pf-m-items">${p.items.slice(0, 6).map(itemImg).join('')}${itemImg(p.items[6])}</div></td></tr>`).join('')}
+              <td>${p.vis}<div class="pf-muted">${p.cw}/${p.wp}/${p.wk}</div></td><td class="l"><div class="pf-m-items">${p.items.slice(0, 6).map(itemImg).join('')}${itemImg(p.items[6])}</div></td></tr>` +
+              (S.ddx[m.id] === m.players.indexOf(p) ? `<tr class="pf-ddx-row"><td colspan="8">${ddxHtml(m, m.players.indexOf(p))}</td></tr>` : '')).join('')}
               </tbody></table>
               <div class="pf-obj">Kills ${t.kills || 0} &middot; Towers ${t.tower || 0} &middot; Dragons ${t.dragon || 0} &middot; Barons ${t.baron || 0} &middot; Heralds ${t.herald || 0} &middot; Inhibitors ${t.inhib || 0}</div>`;
         };
@@ -1591,6 +1724,7 @@
             const card = root.querySelector(`.pf-match[data-id="${CSS.escape(id)}"]`); if (card) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
         }
         else if (act === 'mpick') { S.mpick[t.dataset.id] = +t.dataset.i; repaintMatch(t.dataset.id); }
+        else if (act === 'ddx') { const i = +t.dataset.i; S.ddx[t.dataset.id] = S.ddx[t.dataset.id] === i ? null : i; repaintMatch(t.dataset.id); }
         else if (act === 'tlretry') { const m = S.matches.find(x => x.id === t.dataset.id); if (m) { ensureTimeline(m, true); repaintMatch(m.id); } }
         else if (act === 'sq') { S.seasonQ = t.dataset.q; paintLeft(); }
         else if (act === 'sall') { S.seasonAll = !S.seasonAll; paintLeft(); }
@@ -1682,6 +1816,11 @@
         if (!ev) return;
         const isCur = S.profile && ev.puuid === S.profile.puuid;
         if (ev.kind === 'lp') { S.lp = null; if (S.tab === 'insights') paintInsights(); return; }   // a ranked game's LP was recorded
+        if (ev.kind === 'score-model') {   // the champion-aware DD Score model was rebuilt: every game is rescored on its next read
+            loadScoreModel();
+            if (S.profile) { if (window.DD.currentView() === 'profile') loadMatches(true, false); else S.dirty = true; S.ins = null; if (S.tab === 'insights') loadInsights(); }
+            return;
+        }
         if (ev.kind === 'profile' && isCur) { S.profile = ev.profile; S.partial = null; S.stale = false; S.refreshError = null; S.lastUpdate = Date.now(); paintBody(); }   // (a background refresh: every part was cached)
         else if (ev.kind === 'profile-error' && isCur) { S.stale = false; S.refreshError = ev.error || { code: 'ERROR' }; paintTop(); }   // the background refresh failed
         else if (ev.kind === 'matches' && isCur) {
@@ -1751,6 +1890,9 @@
         if (tab && tab !== 'summary') showTab(tab, who);
     }
     api.on('profile:update', onUpdate);
+    // the champion-aware DD Score model (profile-score-model.js), for the score breakdown; the scores themselves come scored
+    function loadScoreModel() { api.invoke('profile:score-model').then(r => { S.scoreModel = r && r.ok ? r.model : null; }).catch(() => {}); }
+    loadScoreModel();
     api.on('profile:progress', onProgress);
     api.on('profile:live', onLive);
     // back on the view: the match list (with its "Show more" pages and open games) is kept, and reloaded only when new games arrived meanwhile

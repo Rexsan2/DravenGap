@@ -1,0 +1,382 @@
+/* desktop-app/theme.css
+   Hextech Obsidian Design System for DravenGap.
+   Shared tokens, dark scrollbars, typography, surfaces, controls and elevation across all views. */
+
+:root {
+    color-scheme: dark;
+    /* Surfaces (layered obsidian-slate elevation) */
+    --bg-canvas: #0b0e14;
+    --bg-primary: #0f131c;
+    --bg-secondary: #151b27;
+    --bg-elevated: #1b2333;
+    --bg-hover: #212b3e;
+    --bg-inset: #0a0d13;
+
+    /* Borders (hairline glass contrast) */
+    --border-subtle: rgba(148, 163, 184, 0.09);
+    --border-color: rgba(148, 163, 184, 0.15);
+    --border-strong: rgba(148, 163, 184, 0.28);
+
+    /* Typography */
+    --font-sans: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --text-primary: #eef2f8;
+    --text-secondary: #a3afc2;   /* 7.9:1 on the canvas */
+    --text-muted: #7d8aa0;       /* >= 4.5:1 on canvas, panels and elevated surfaces (WCAG AA for small text) */
+
+    /* Semantic palette (kept crisp & test-compatible) */
+    --accent-color: #60a5fa;
+    --accent-hover: #7bb8fc;
+    --accent-soft: rgba(96, 165, 250, 0.14);
+    --accent-ring: rgba(96, 165, 250, 0.30);
+
+    --green-pos: #22c55e;
+    --green-soft: rgba(34, 197, 94, 0.13);
+    --red-neg: #ef4444;
+    --red-soft: rgba(239, 68, 68, 0.13);
+    --yellow-warn: #facc15;
+    --gold-accent: #eab308;
+    --gold-soft: rgba(234, 179, 8, 0.13);
+    --purple-accent: #a78bfa;
+
+    /* Radii & Shadows */
+    --radius-sm: 6px;
+    --radius-md: 9px;
+    --radius-lg: 12px;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.25);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 20px 56px rgba(0, 0, 0, 0.65);
+}
+
+/* Global reset & full-viewport native desktop canvas */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+}
+/* 1rem = 15 px: the app's rem sizes were written for 16 px; 13.5 px made labels ~9.7 px. Body text stays 13.5 px. */
+html { font-size: 15px; }
+body { font-size: 13.5px; }
+body {
+    display: flex;
+    justify-content: flex-start;
+    padding: 0;
+    gap: 0;
+}
+
+/* Sleek dark scrollbars globally (eliminates jarring white default scrollbars) */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+}
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.22);
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.38); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }
+
+/* Unified form controls */
+button, input[type="number"], input[type="text"], input[type="password"], input[type="search"], select, textarea {
+    font-family: inherit;
+    font-size: 0.88rem;
+    color: var(--text-primary);
+    background-color: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 6px 11px;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+button {
+    cursor: pointer;
+    font-weight: 500;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+button:hover:not(:disabled) {
+    background-color: var(--bg-hover);
+    border-color: var(--border-strong);
+}
+button:active:not(:disabled) { transform: translateY(0.5px); }
+button:disabled {
+    background-color: rgba(255, 255, 255, 0.03);
+    color: var(--text-muted);
+    border-color: var(--border-subtle);
+    cursor: not-allowed;
+    opacity: 0.7;
+}
+input[type="number"], input[type="text"], input[type="password"], input[type="search"], textarea {
+    background-color: var(--bg-inset);
+    cursor: text;
+}
+select {
+    background-color: var(--bg-inset);
+    cursor: pointer;
+}
+select option, select optgroup {
+    background-color: var(--bg-secondary);
+    color: var(--text-primary);
+}
+input:focus, select:focus, textarea:focus {
+    outline: none;
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+}
+button:focus-visible {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 1px;
+}
+input[type="checkbox"], input[type="radio"] {
+    accent-color: var(--accent-color);
+    cursor: pointer;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; }
+::placeholder { color: var(--text-muted); opacity: 1; }
+
+/* Primary button helper */
+.dg-btn-primary {
+    background: var(--accent-color);
+    border-color: var(--accent-color);
+    color: #09101d;
+    font-weight: 600;
+}
+.dg-btn-primary:hover:not(:disabled) {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #09101d;
+}
+
+/* Main workspace shell (right of sidebar) */
+.app-container {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: auto;
+    max-width: none;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    padding: 0 18px 6px;
+    margin: 0;
+    background:
+        radial-gradient(ellipse 80% 40% at 50% -10%, rgba(96, 165, 250, 0.055), transparent 70%),
+        var(--bg-canvas);
+}
+
+/* Unified single-row contextual topbar */
+.header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 48px;
+    min-height: 48px;
+    padding: 0;
+    margin: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    flex: none;
+}
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.header-view-title {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+.header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.header-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: none;
+}
+
+/* Compact inline Time Period & Rank pills in topbar */
+.header-data-ctls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.header-data-ctls .input-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    padding: 0 2px 0 9px;
+    height: 30px;
+}
+.header-data-ctls .input-group label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    margin: 0;
+    white-space: nowrap;
+}
+.header-data-ctls .input-group select {
+    width: auto;
+    min-width: 96px;
+    max-width: 210px;
+    height: 28px;
+    padding: 0 8px 0 4px;
+    border: none;
+    background: transparent;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    box-shadow: none;
+}
+.header-data-ctls .input-group select:focus { box-shadow: none; }
+.header-data-ctls .input-group:focus-within {
+    border-color: var(--accent-color);
+    box-shadow: 0 0 0 2px var(--accent-ring);
+}
+
+/* Compact patch + storage status pill in topbar */
+.header-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+}
+.header-meta #patch-info {
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.header-meta #last-updated-info {
+    color: var(--text-muted);
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.header-meta #patch-info:empty,
+.header-meta #patch-info:empty + .meta-sep,
+.header-meta .meta-sep:has(+ :empty),
+.header-meta #last-updated-info:empty { display: none; }
+.header-meta .meta-sep { color: var(--border-strong); }
+.header-meta .storage-info {
+    color: var(--accent-color);
+    text-decoration: none;
+    font-weight: 500;
+    cursor: pointer;
+}
+.header-meta .storage-info:hover { text-decoration: underline; }
+.header-meta .storage-info:empty { display: none; }
+@media (max-width: 1260px) {
+    .header-meta #last-updated-info, .header-meta .meta-sep-u { display: none; }
+}
+
+/* Live Tracking & Reset compact pill buttons in topbar */
+#live-tracking-btn, #reset-btn {
+    height: 30px;
+    padding: 0 11px;
+    font-size: 0.8rem;
+    border-radius: 999px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+}
+#live-tracking-btn:hover, #reset-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-elevated);
+    border-color: var(--border-strong);
+}
+#live-tracking-btn:has(.live-indicator.active) {
+    color: var(--text-primary);
+    border-color: rgba(239, 68, 68, 0.38);
+    background: rgba(239, 68, 68, 0.09);
+}
+.live-indicator {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background-color: var(--text-muted);
+    margin-right: 2px;
+    display: inline-block;
+    flex: none;
+    transition: background-color 0.25s;
+}
+.live-indicator.active {
+    background-color: var(--red-neg);
+    animation: pulse 1.6s infinite;
+}
+
+/* Whisper-thin footer credit */
+.contact-footer {
+    text-align: right;
+    padding: 3px 2px 0;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    letter-spacing: 0.02em;
+}
+.contact-footer .fork-credit b { color: var(--text-secondary); font-weight: 600; }
+
+/* View visibility rules for topbar controls */
+body:not([data-view="draft"]) .sr-only-ctl { display: none !important; }
+body[data-view="builds"] .sr-only-ctl.builds-ctl { display: flex !important; }
+body[data-view="builds"] .builds-ctl .rank-group { display: none; }
+body[data-view="tierlist"] .sr-only-ctl.builds-ctl,
+body[data-view="champion"] .sr-only-ctl.builds-ctl,
+body[data-view="premades"] .sr-only-ctl.builds-ctl { display: flex !important; }
+
+/* Shared feature-view full-height container */
+.feature-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+/* Dialog backdrops and panels: index.html (#loading-overlay, ... and .modal-content) and glossary.css (#glossary-modal) */
+.modal-close-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+}
+.modal-close-btn:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--text-primary);
+}

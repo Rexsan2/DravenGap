@@ -141,7 +141,7 @@ const liveGame = { ok: true, inGame: true, gameKey: 'EUW1_555', game: { queueId:
         const second = insPending.shift();
         if (second) second.res({ ok: true, ...insightsData, scanned: 2, group: second.a.group });
         await h.sleep(300);
-        R.ok('B1-F2: the queue chosen mid-load is computed (no endless "Crunching your games…")', first && first.a.group === 'all' && second && second.a.group === 'solo'
+        R.ok('B1-F2: the queue chosen mid-load is computed (no endless "Crunching your games…")', first && first.a.group === 'sr' && second && second.a.group === 'solo'
             && (await h.ev(`!!${S}.ins && ${S}.ins.group === 'solo'`)) && !/Crunching/.test(await text('#pf-insights')), { first: first && first.a.group, second: second && second.a.group });
         V.holdIns = false;
         await h.ev(`(() => { const s = document.querySelector('#profile-root [data-act="insgroup"]'); s.value = 'all'; s.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`);

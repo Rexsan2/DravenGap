@@ -108,7 +108,14 @@ exports.boot = async function boot({ userData, meta, ipc = {}, show = false, off
     await w.loadFile(APP + 'index.html');
     const ev = code => w.webContents.executeJavaScript(code);
     const sleep = ms => new Promise(r => setTimeout(r, ms));
-    const waitFor = async (code, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(code)) return true; } catch (e) { /* page reloading */ } await sleep(50); } return false; };
+    // TEST_PROFILE=1: report every waitFor slower than 1 s (a timed-out one is usually a fixed wait in disguise)
+    const prof = (code, t, okv) => { if (process.env.TEST_PROFILE && Date.now() - t > 1000) console.log(`[profile] waitFor ${okv ? 'ok' : 'TIMED OUT'} after ${Date.now() - t} ms: ${String(code).replace(/\s+/g, ' ').slice(0, 140)}`); return okv; };
+    // The condition is reduced to a boolean IN the page: a truthy object holding functions (e.g. window.DD.notify) can't be sent
+    // back to Node, so a raw `ev(code)` would throw on every poll and silently wait out the whole timeout.
+    const asBool = code => `(() => { const v = (
+${code}
+); return v && typeof v.then === 'function' ? v.then(x => !!x) : !!v; })()`;
+    const waitFor = async (code, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (await ev(asBool(code))) return prof(code, t, true); } catch (e) { /* page reloading */ } await sleep(50); } return prof(code, t, false); };
     const shot = async file => { const img = await w.webContents.capturePage(); fs.writeFileSync(file, img.toPNG()); };
     // close(): destroys the window so the same test can boot again (e.g. a second start with the same userData)
     // (the page is unloaded, not the window: destroying the last window quits Electron)

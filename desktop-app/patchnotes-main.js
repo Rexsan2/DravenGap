@@ -8,7 +8,7 @@ const https = require('https');
 const zlib = require('zlib');
 const { parsePatchNotes, notesUrls } = require('./patchnotes-parse');
 
-const PARSER_VERSION = 1;
+const PARSER_VERSION = 3; // 2: mid-patch sections and the Items section (itemsText, itemChampions; maths audit T11); 3: per item / rune changes
 const REFRESH_MS = 24 * 3600e3, RETRY_MS = 3600e3;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
@@ -39,16 +39,17 @@ function register({ ipcMain, userDataPath, fetchPage = httpGet }) {
     const failedAt = new Map();   // patch -> time of the last failed read
     const pending = new Map();    // patch -> in-flight promise
     const file = patch => path.join(dir, `${patch}.json`);
-    const readCache = patch => { try { const c = JSON.parse(fs.readFileSync(file(patch), 'utf8')); return c && c.v === PARSER_VERSION ? c : null; } catch (e) { return null; } };
+    // anyVersion: a cache written by an older parser (served only when the page can't be read again)
+    const readCache = (patch, anyVersion) => { try { const c = JSON.parse(fs.readFileSync(file(patch), 'utf8')); return c && (c.v === PARSER_VERSION || anyVersion) ? c : null; } catch (e) { return null; } };
 
     async function load(patch) {
         for (const url of notesUrls(patch)) {
             const r = await fetchPage(url);
             if (r.status === 404) continue;
             if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
-            const { champions } = parsePatchNotes(r.text);
+            const { champions, itemsText, itemChampions, items, runes } = parsePatchNotes(r.text);
             if (!Object.keys(champions).length) continue;
-            const rec = { v: PARSER_VERSION, patch, url, fetchedAt: Date.now(), champions };
+            const rec = { v: PARSER_VERSION, patch, url, fetchedAt: Date.now(), champions, itemsText, itemChampions, items, runes };
             try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file(patch), JSON.stringify(rec)); } catch (e) { /* cache is optional */ }
             return rec;
         }
@@ -58,9 +59,10 @@ function register({ ipcMain, userDataPath, fetchPage = httpGet }) {
     ipcMain.handle('patch:notes', async (event, req) => {
         const patch = String((req && req.patch) || '');
         if (!/^\d+\.\d+$/.test(patch)) return { ok: false, error: 'bad patch' };
-        const cached = readCache(patch);
+        let cached = readCache(patch);
         const stale = cached && req && req.latest && Date.now() - cached.fetchedAt > REFRESH_MS;
         if (cached && !stale) return { ok: true, ...cached };
+        if (!cached) cached = readCache(patch, true); // an older parser's copy: the fallback if the page can't be read now
         if (Date.now() - (failedAt.get(patch) || 0) < RETRY_MS) return cached ? { ok: true, ...cached } : { ok: false, error: 'not available yet' };
         if (!pending.has(patch)) pending.set(patch, load(patch).finally(() => pending.delete(patch)));
         try {

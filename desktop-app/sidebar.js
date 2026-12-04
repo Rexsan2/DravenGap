@@ -19,6 +19,11 @@
         const v = DD.currentView();
         return v === 'profile' && profileTab() === 'live' ? 'live' : v;
     }
+    const VIEW_TITLES = {
+        draft: "Summoner's Rift Draft", aram: 'ARAM Mayhem', arena: 'Arena', tierlist: 'Tier List',
+        builds: 'Builds', champion: 'Champions', profile: 'Profile', live: 'Live Game',
+        scout: 'Multi-Search', premades: 'Premades', dodgeball: 'Mundo Dodgeball'
+    };
     function sync() {
         const cur = current();
         for (const b of items) {
@@ -29,6 +34,8 @@
         const live = nav.querySelector('[data-view="live"]');
         live.classList.toggle('live-on', inGame);
         live.title = inGame ? 'You are in a game: open the live game' : 'Your live game: all 10 players scouted';
+        const titleEl = document.getElementById('view-title');
+        if (titleEl) titleEl.textContent = VIEW_TITLES[cur] || 'DravenGap';
     }
 
     function go(view) {
@@ -46,6 +53,8 @@
     }
 
     nav.addEventListener('click', e => {
+        const srch = e.target.closest('[data-act="palette"]');
+        if (srch) { if (DD.openPalette) DD.openPalette(); return; }
         const b = e.target.closest('.sb-item');
         if (!b) return;
         if (b.dataset.view) { go(b.dataset.view); return; }

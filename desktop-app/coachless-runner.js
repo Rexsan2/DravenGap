@@ -114,8 +114,10 @@ function createRunner({ scraper, resumeDir, send, isBlocked }) {
     async function fetchDetail({ patch, champion, championKey, role, keystones }) {
         const fn = scraper.scrapeDetailOnDemand || scraper.scrapeChampionRoleDetail;
         if (!fn) return { ok: false, error: 'Detail download is not available.' };
+        const t0 = Date.now();
         try {
             const detail = await fn({ patch, champion, championKey, role, keystones });
+            console.info(`Coachless detail ${champion}|${role} ${patch}: ${detail && detail.requests} requests in ${Date.now() - t0} ms`);
             return { ok: true, detail };
         } catch (e) {
             return { ok: false, code: e.code || null, error: e.message, retryAt: e.retryAt || null };
@@ -126,11 +128,28 @@ function createRunner({ scraper, resumeDir, send, isBlocked }) {
     // burst like the website; the detail tables follow via fetchDetail. Returns { ok, record } (record null = no games in that
     // patch) or { ok: false, code, error, retryAt? }.
     async function fetchChampion({ patch, champion, championKey, role, matchupKey }) {
+        const t0 = Date.now();
         try {
             const vs = Number(matchupKey);
             const record = await (scraper.scrapeOverviewOnDemand || scraper.scrapeChampionRoleFull)({ patch, champion, championKey, role,
                 matchupKey: Number.isInteger(vs) && vs > 0 ? vs : null });
+            console.info(`Coachless overview ${champion}|${role} ${patch}${matchupKey ? ' vs ' + matchupKey : ''}: ${Date.now() - t0} ms`);
             return { ok: true, record };
+        } catch (e) {
+            return { ok: false, code: e.code || null, error: e.message, retryAt: e.retryAt || null };
+        }
+    }
+
+    // Rune tree view (one primary / secondary tree pair, every keystone of the primary tree): { ok, tree } or { ok: false, ... }
+    async function fetchRuneTree({ patch, champion, championKey, role, primary, secondary, matchupKey }) {
+        const fn = scraper.scrapeRuneTreeOnDemand || scraper.scrapeRuneTree;
+        if (!fn) return { ok: false, error: 'Rune trees are not available.' };
+        const t0 = Date.now();
+        try {
+            const vs = Number(matchupKey);
+            const tree = await fn({ patch, champion, championKey, role, primary, secondary, matchupKey: Number.isInteger(vs) && vs > 0 ? vs : null });
+            console.info(`Coachless rune tree ${champion}|${role} ${patch} ${tree.primary}/${tree.secondary}: ${tree.requests} requests in ${Date.now() - t0} ms`);
+            return { ok: true, tree };
         } catch (e) {
             return { ok: false, code: e.code || null, error: e.message, retryAt: e.retryAt || null };
         }
@@ -139,6 +158,7 @@ function createRunner({ scraper, resumeDir, send, isBlocked }) {
     return {
         start,
         fetchChampion,
+        fetchRuneTree,
         rateLimitStatus: () => (scraper.rateLimitStatus ? scraper.rateLimitStatus() : { blockedUntil: 0 }),
         cancel() { if (abort) abort.abort(); return true; },
         isRunning: () => !!abort,

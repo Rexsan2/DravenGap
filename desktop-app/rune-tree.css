@@ -1,0 +1,84 @@
+/* desktop-app/rune-tree.css
+   Builds > Runes tree view (index.html, bvRuneTreeHtml): primary tree on the left (tree picker, keystones, 3 rows), secondary
+   tree and stat shards on the right. One card per rune: WPA + how-sure bar, games + pick-rate bar, Coachless's rune stats. */
+
+.rt-view {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
+    gap: 28px;
+    align-items: start;
+    margin: 6px 0 10px;
+}
+.rt-col { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; }
+
+/* tree pickers */
+.rt-trees { display: flex; gap: 10px; margin-bottom: 2px; }
+.rt-tree {
+    position: relative;
+    width: 40px; height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    border: 1px solid transparent;
+    opacity: 0.45;
+}
+.rt-tree:hover:not(:disabled) { opacity: 0.85; background: rgba(255, 255, 255, 0.04); border-color: var(--border-color); }
+.rt-tree.on { opacity: 1; border-color: var(--gold-accent); box-shadow: 0 0 0 2px var(--gold-soft); }
+.rt-tree .builds-ico { width: 26px; height: 26px; margin: 0; }
+.rt-tree span {
+    position: absolute; top: -6px; right: -12px;
+    font-size: 0.72rem; font-weight: 700; color: var(--text-secondary);
+}
+.rt-tree.on span { color: var(--text-primary); }
+
+/* card rows: keystones 3-4 wide, the other rows 3 wide */
+.rt-row { display: grid; gap: 10px; width: 100%; justify-content: center; }
+.rt-row.n4 { grid-template-columns: repeat(4, minmax(0, 150px)); }
+.rt-row.n3 { grid-template-columns: repeat(3, minmax(0, 150px)); }
+.rt-row.n2 { grid-template-columns: repeat(2, minmax(0, 150px)); }
+.rt-shards { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px; }
+
+.rt-card {
+    min-height: 74px;
+    padding: 8px 9px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    display: flex; flex-direction: column; gap: 6px;
+    cursor: default;
+}
+.rt-card:hover { border-color: var(--border-strong); background: var(--bg-elevated); }
+.rt-card.low { opacity: 0.45; }
+.rt-card.empty { opacity: 0.35; }
+.rt-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.rt-top .builds-ico { width: 34px; height: 34px; margin: 2px 0 0; border-radius: 50%; flex: none; }
+.rt-nums { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
+.rt-wpa { font-size: 0.92rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.rt-wpa.pos { color: var(--green-pos); }
+.rt-wpa.neg { color: var(--red-neg); }
+.rt-games { font-size: 0.86rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+
+/* 5-step bars */
+.rt-bar { display: inline-flex; gap: 2px; }
+.rt-bar i { width: 7px; height: 3px; border-radius: 2px; background: rgba(148, 163, 184, 0.18); }
+.rt-bar.pos i.on { background: var(--green-pos); }
+.rt-bar.neg i.on { background: var(--red-neg); }
+.rt-bar.pick i.on { background: var(--text-primary); }
+
+/* Coachless's rune stats */
+.rt-fxs { border-top: 1px solid var(--border-color); padding-top: 5px; display: flex; flex-direction: column; gap: 2px; }
+.rt-fx { display: flex; justify-content: space-between; gap: 6px; font-size: 0.78rem; color: var(--text-secondary); }
+.rt-fx b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+.rt-legend { margin-top: 2px; }
+.rt-more { margin-top: 8px; }
+.rt-more > summary { cursor: pointer; color: var(--text-secondary); font-size: 0.86rem; padding: 4px 0; }
+.rt-more > summary:hover { color: var(--text-primary); }
+
+@media (max-width: 1250px) {
+    .rt-view { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* buff / nerf / adjust mark (patch-notes.js) on the rune icon's corner */
+.rt-ico { position: relative; flex: none; }
+.rt-ico .pn-mark { position: absolute; top: -4px; right: -6px; margin: 0; font-size: 0.7rem; }

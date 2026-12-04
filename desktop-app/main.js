@@ -1,5 +1,5 @@
 // desktop-app/main.js
-const { app, BrowserWindow, ipcMain, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { exec } = require('child_process');
@@ -9,6 +9,7 @@ const riotHistory = require('./riot-history');
 const lolalytics = require('./lolalytics-scraper');
 const coachless = require('./coachless-scraper');
 const { createRunner: createCoachlessRunner } = require('./coachless-runner');
+const { createAuth: createCoachlessAuth } = require('./coachless-auth');
 const diagnostics = require('./diagnostics-main');
 const { readJson, writeJsonAtomic } = require('./json-store'); // settings / favorites / history: atomic writes, corrupt files kept aside
 const { clampToDisplay, maximizeWhenShown, isOwnPage } = require('./window-helpers'); // main window: on-screen bounds, deferred maximize, navigation guard
@@ -286,8 +287,22 @@ ipcMain.handle('coachless-patches', async () => {
     try { return { ok: true, patches: await coachless.getPatches() }; }
     catch (error) { return { ok: false, error: error.message, patches: [] }; }
 });
-// Bulk downloads are disabled: Coachless's author asked for on-demand use only.
-ipcMain.handle('coachless-start', () => ({ ok: false, error: 'Bulk downloads are disabled; builds are fetched on demand in the Builds tab.' }));
+// Premium sign-in (coachless-auth.js): the user logs in on coachless.gg in the app's own Coachless window; the scraper then sends
+// that session's token. Signed out or unsubscribed, everything stays on the free path (per patch, on demand).
+const coachlessAuth = createCoachlessAuth({ BrowserWindow, session, flagPath: path.join(userDataPath, 'coachless-signed-in') });
+coachless.setAuth(coachlessAuth);
+coachlessAuth.setOnChange(st => { if (mainWindowRef && !mainWindowRef.isDestroyed()) mainWindowRef.webContents.send('coachless-auth-changed', st); });
+ipcMain.handle('coachless-auth-status', async (event, refresh) => (refresh ? coachlessAuth.refreshStatus() : coachlessAuth.status()));
+ipcMain.handle('coachless-sign-in', () => coachlessAuth.signIn(mainWindowRef && !mainWindowRef.isDestroyed() ? mainWindowRef : null));
+ipcMain.handle('coachless-sign-out', () => coachlessAuth.signOut());
+// Bulk (background) downloads: free users fetch on demand only, as Coachless's author asked. With premium the author agreed
+// that on-demand-only no longer applies, so the bulk runner is available while the subscription is active.
+ipcMain.handle('coachless-start', async (event, jobs) => {
+    const st = await coachlessAuth.refreshStatus();
+    if (!st.subscribed) return { ok: false, error: 'Background downloads need a Coachless premium sign-in; builds are fetched on demand in the Builds tab.' };
+    coachlessSender = event.sender;
+    return coachlessRunner.start(jobs);
+});
 ipcMain.handle('coachless-cancel', () => coachlessRunner.cancel());
 ipcMain.handle('coachless-stored', (event, patch) => coachlessRunner.confirmStored(String(patch)));
 // A reloaded window asks whether a download is running; progress is then sent to it
@@ -296,6 +311,7 @@ ipcMain.handle('coachless-detail', (event, req) => coachlessRunner.fetchDetail(r
 // Builds are fetched on demand only (as agreed with Coachless's author): one champion-role per request from the UI.
 ipcMain.handle('coachless-champion', (event, req) => coachlessRunner.fetchChampion(req || {}));
 ipcMain.handle('coachless-rate-status', () => coachlessRunner.rateLimitStatus());
+ipcMain.handle('coachless-rune-tree', (event, req) => coachlessRunner.fetchRuneTree(req || {}));   // Builds > Runes tree view
 // --- END: Builds ---
 
 function describeRiotError(error) {

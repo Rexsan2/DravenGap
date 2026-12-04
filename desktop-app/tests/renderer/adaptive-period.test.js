@@ -34,11 +34,25 @@ const idb = body => `(async () => { const db = await new Promise((res, rej) => {
             const cs = capped.statsList.find(x => x.champion === 'Common' && x.role === 'MIDDLE');
             return { rare: get('Rare,MIDDLE'), off: get('Rare,TOP'), common: get('Common,MIDDLE'), jumpy: get('Jumpy,JUNGLE'), nerfed: get('Nerfed,TOP'), rework: get('Reworked,SUPPORT'), cappedCommon: cs && cs.window_patches };
         })()`);
-        const eff = (g, wr, age, extra = 0) => { const q = wr * (1 - wr); return q / (q / g + (age ? (0.09 + 0.072 * age) * 1e-4 : 0) + extra); };
-        R.ok('a rare champion-role pools three patches: 2,000 + 1,771 + 1,685 effective games', c.rare.used === 3 && c.rare.games === Math.round(2000 + eff(2000, 0.5, 1) + eff(2000, 0.5, 2)) && c.rare.played, c.rare);
-        R.ok('no minimum: a common one also pools all three, older patches weighted down by drift', c.common.used === 3 && c.common.games === Math.round(6000 + eff(6000, 0.52, 1) + eff(6000, 0.52, 2)), c.common);
+        // Maths audit T1 (2026-11-06): the patches are combined by GLS. Their errors as estimates of today's win rate share drift
+        // (variogram wobble + walk x age; Cov = wobble/2 + walk x min(age)), so older patches are worth less than independent weights
+        // claimed (2,000 + 1,771 + 1,685 before). Each unexplained step also adds the two-kind step model's variance (J = 0 here).
+        const W = 0.074e-4, WK = 0.065e-4, B2 = 0.015 ** 2;
+        const npdf = (x, v) => Math.exp(-x * x / (2 * v)) / Math.sqrt(2 * Math.PI * v);
+        const glsGames = (g, wr) => {
+            const q = wr * (1 - wr), s2 = 2 * q / g + W + WK, lb = 0.1 * npdf(0, s2 + B2), ls = 0.9 * npdf(0, s2), k = B2 / (B2 + s2);
+            const V1 = lb / (lb + ls) * k * s2;
+            // older block (ages 1, 2): C11 = q/g + walk + wobble + V1, C12 = walk + wobble/2 + V1, C22 = q/g + 2 walk + wobble + 2 V1
+            const a = q / g + WK + W + V1, b = WK + W / 2 + V1, d = q / g + 2 * WK + W + 2 * V1, det = a * d - b * b;
+            return q * (g / q + (a + d - 2 * b) / det); // q x 1'C^-1 1 (today's patch is independent of the older block)
+        };
+        const indep = (g, wr, age) => { const q = wr * (1 - wr); return q / (q / g + (0.09 + 0.072 * age) * 1e-4); };
+        R.ok('a rare champion-role pools three patches by GLS (fewer effective games than independent weights claimed)', c.rare.used === 3 && Math.abs(c.rare.games - glsGames(2000, 0.5)) <= 0.5
+            && c.rare.games < 2000 + indep(2000, 0.5, 1) + indep(2000, 0.5, 2) && c.rare.games > 2000 && c.rare.played, { rare: c.rare, want: glsGames(2000, 0.5) });
+        R.ok('no minimum: a common one also pools all three, older patches weighted down by drift', c.common.used === 3 && Math.abs(c.common.games - glsGames(6000, 0.52)) <= 0.5 && c.common.games > 6000, { common: c.common, want: glsGames(6000, 0.52) });
         R.ok('a cap can still be passed in: with 5,000 the common one stops at the current patch', c.cappedCommon === 1, c.cappedCommon);
-        R.ok('a 6-point jump the notes don\'t explain stops the win-rate window at the current patch (its pairs keep all patches)', c.jumpy.depth === 1 && c.jumpy.used === 1 && Math.abs(c.jumpy.wr - 0.5) < 1e-9 && c.jumpy.pairDepth === 3, c.jumpy);
+        // T4 (2026-11-06): no 4-SD cliff for this size any more; a big unexplained step down-weights the older patches smoothly
+        R.ok('a 6-point jump the notes don\'t explain leaves the win rate within 0.5 points of today\'s (its pairs keep all patches)', c.jumpy.weights[0] > 0.9 && Math.abs(c.jumpy.wr - 0.5) < 0.005 && c.jumpy.pairDepth === 3, c.jumpy);
         R.ok('an off-role (5% of the champion\'s games) keeps the current patch alone', !c.off.played && c.off.depth === 1 && c.off.used === 1 && c.off.games === 100, c.off);
         // nerf in 16.20: jump -1.5 points, prior -0.84 ± 0.86, noise + drift -> shrunk estimate between the two, added to 16.19 and 16.18
         R.ok('a nerf from the notes is corrected, not cut off: all three patches, one correction between the prior and the jump',

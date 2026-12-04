@@ -50,8 +50,9 @@ const summary = games => ({ ok: true, puuid: PUUID, games, w: 6, k: 60, d: 30, a
         R.ok('A3-F15: the coaching card shows with no account in the client (profile:owner answers)', card && /10 of your Ahri Mid games/.test(await h.ev(`document.querySelector('#champion-root .coach').textContent`)), { controls: await controls(), foot: await coachFoot() });
         R.ok('Builds tab and coaching footer on Current Patch: patch 16.19', /patch 16\.19 /.test(await controls()) && /patch 16\.19\./.test(await coachFoot()), { controls: await controls(), foot: await coachFoot() });
         await setPeriod('30');
-        const pooled = await h.waitFor(`/patches 16\\.18–16\\.19/.test((document.querySelector('#champion-root .ch-controls') || {}).textContent || '') && /patches 16\\.18–16\\.19/.test((document.querySelector('#champion-root .coach-foot') || {}).textContent || '')`, 20000);
-        R.ok('A3-F6/A3-F7: Last 30 Days on the champion page: Builds and coaching read 16.18 + 16.19, written as one range', pooled, { controls: await controls(), foot: await coachFoot() });
+        // maths audit T7 (2026-11-06): 30 days count every patch they overlap, so 16.17 (not saved for Builds here) belongs to the window too
+        const pooled = await h.waitFor(`/patches 16\\.17–16\\.19 · 16\\.17 missing/.test((document.querySelector('#champion-root .ch-controls') || {}).textContent || '') && /patches 16\\.17–16\\.19 · 16\\.17 missing/.test((document.querySelector('#champion-root .coach-foot') || {}).textContent || '')`, 20000);
+        R.ok('A3-F6/A3-F7: Last 30 Days on the champion page: Builds and coaching read 16.17-16.19 (16.17 marked missing), written as one range', pooled, { controls: await controls(), foot: await coachFoot() });
         R.ok('A3-F6: the coaching cache key has the period', await h.ev(`[...DDCoach._cache.keys()].some(k => k === 'Ahri|MIDDLE|30')`), await h.ev(`[...DDCoach._cache.keys()]`));
         // changed in another view: the page shows the new period when it is opened again
         await h.ev(`DD.showView('draft'); 1`);

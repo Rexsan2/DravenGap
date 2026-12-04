@@ -29,12 +29,19 @@
     }
     const LANE = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', SUPPORT: 'Support' };
     const pts = v => (v == null || !isFinite(v) ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}`);
+    const fmtPP = p => (DD.fmtPP ? DD.fmtPP(p) : p == null ? '–' : `${Math.round(p * 100)}%`);
     function planPayload(p) {
-        const lines = [{ label: 'Exp WR', value: p.expWr == null ? '–' : (p.expWr * 100).toFixed(1) + '%', cls: p.expWr >= 0.5 ? 'pos' : 'neg', sub: p.expSd != null ? `± ${(p.expSd * 100).toFixed(1)}` : '' }];
-        if (p.laneEffect) lines.push({ label: `Lane vs ${p.oppName}`, value: pts(p.laneEffect.mean), cls: p.laneEffect.mean >= 0 ? 'pos' : 'neg', sub: p.laneEffect.pp != null ? `PP ${Math.round(p.laneEffect.pp * 100)}%` : '' });
+        // Exp WR is green / red against the role's average (p.ref, ~51.7% in Emerald+), not 50% (maths audit D1)
+        const lines = [{ label: 'Exp WR', value: p.expWr == null ? '–' : (p.expWr * 100).toFixed(1) + '%', cls: p.expWr >= (p.ref == null ? 0.5 : p.ref) ? 'pos' : 'neg', sub: p.expSd != null ? `± ${(p.expSd * 100).toFixed(1)} (1 SD)` : '' }];
+        if (p.laneEffect) lines.push({ label: `Lane vs ${p.oppName}`, value: pts(p.laneEffect.mean), cls: p.laneEffect.mean >= 0 ? 'pos' : 'neg', sub: p.laneEffect.pp != null ? `PP ${fmtPP(p.laneEffect.pp)}` : '' });
         else if (p.blind) lines.push({ label: 'Lane (opponent unknown)', value: pts(p.blind.ev), cls: p.blind.ev >= 0 ? 'pos' : 'neg', sub: 'expected' });
-        if (p.verdict) lines.push({ label: 'Draft', value: Math.abs(p.verdict.wr - 0.5) < 0.02 ? 'Even' : (p.verdict.wr * 100).toFixed(1) + '%', cls: Math.abs(p.verdict.wr - 0.5) < 0.02 ? '' : p.verdict.wr > 0.5 ? 'pos' : 'neg', sub: 'your team' });
-        if (p.you && p.you.offset != null) lines.push({ label: `You on ${p.name}`, value: pts(p.you.offset), cls: p.you.offset >= 0 ? 'pos' : 'neg', sub: `${p.you.games} games` });
+        // the verdict counts an empty slot as an average pick: with a partial board it is only "so far" (shown as such, never as a call)
+        if (p.verdict) {
+            const even = Math.abs(p.verdict.wr - 0.5) < 0.02;
+            lines.push({ label: p.verdict.complete ? 'Draft' : 'Draft so far', value: even ? 'Even' : (p.verdict.wr * 100).toFixed(1) + '%', cls: even ? '' : p.verdict.wr > 0.5 ? 'pos' : 'neg',
+                sub: p.verdict.complete ? 'your team' : `your team · ${p.teams.my}v${p.teams.enemy} picked` });
+        }
+        if (p.you && p.you.offset != null) lines.push({ label: `You on ${p.name}`, value: pts(p.you.offset), cls: p.you.offset >= 0 ? 'pos' : 'neg', sub: `${p.you.games} games · vs your other champions` });
         if (p.vsItems && p.vsItems.length) lines.push({ label: `Items vs ${p.oppName}`, value: p.vsItems.map(i => i.name).join(', '), cls: '' });
         const cname = id => ((DD.getChampions() || []).find(x => x.id === id) || {}).name || id;
         if (!p.opponent && p.blind && p.blind.counters.length) lines.push({ label: 'Watch out for', value: p.blind.counters.slice(0, 3).map(c => cname(c.champion)).join(', '), cls: 'neg' });

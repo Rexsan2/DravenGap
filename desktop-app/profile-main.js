@@ -56,6 +56,7 @@ const C = require('./profile-compact');
 const TL = require('./profile-timeline');
 const SE = require('./profile-seasons');
 const LV = require('./profile-live');
+const { createScoreModel } = require('./profile-score-model');
 const { createEmblems } = require('./profile-emblems');
 
 const PAGE = 20;
@@ -458,6 +459,14 @@ function register(deps) {
         if (c) { compactLru.set(id, c); if (compactLru.size > 400) compactLru.delete(compactLru.keys().next().value); }
         return c;
     }
+    // Champion-aware DD Score (profile-score-model.js): built from the saved games in the background; a new model clears the
+    // compacted games (they are rescored on the next read) and tells the window, which reloads what it shows.
+    const scoreModel = createScoreModel({
+        rootDir: cache.rootDir, compactMatch: C.compactMatch, setModel: C.setScoreModel, log: m => console.info(m),
+        onChange: () => { compactLru.clear(); push('profile:update', { kind: 'score-model' }); }
+    });
+    scoreModel.start();
+    handle('score-model', async () => ({ ok: true, model: scoreModel.get() }));
     // Cache first. A game stored from the client's copy (metadata.src 'lcu': no lanes, no objectives) that Riot does serve
     // (anything but ARAM Mayhem) is asked from Riot once per session when a key is set, and Riot's version replaces the file
     // (`healed`: the caller rewrites the ledger row). Any failure keeps the client's copy.
@@ -655,6 +664,9 @@ function register(deps) {
     // teammates seen in >= 2 cached games (cache only, no Riot requests)
     const playedMemo = new Map();
     // optional patch filter for the Premades view (the Time Period's patches): ['16.20', '16.19'] or null for every saved game
+    // `since` (ms timestamp, Premades' Last N days): a game is kept when it ended on or after it, and `patches` is ignored (T7 / hand-off from VIEWS)
+    const sinceOf = v => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
+    const keepGame = (cm, only, since) => (since ? (cm.end || 0) >= since : !only || only.has(cm.patch));
     const patchSet = v => { const l = Array.isArray(v) ? v.filter(x => /^\d+\.\d+$/.test(String(x))).map(String) : []; return l.length ? new Set(l) : null; };
     handle('played', async a => {
         const puuid = cleanPuuid(a.puuid);
@@ -662,13 +674,13 @@ function register(deps) {
         const doc = cache.peekPlayer(puuid);
         if (!doc) return { ok: true, list: [], scanned: 0 };
         const rows = Object.values(doc.rows).filter(r => !r.rm && C.inGroup(group, r.q)).sort((x, y) => y.end - x.end).slice(0, 400);
-        const only = patchSet(a.patches);
-        const key = `${puuid}|${group}|${rows.length}|${rows[0] ? rows[0].id : ''}|${only ? [...only].join(',') : ''}`;
+        const only = patchSet(a.patches), since = sinceOf(a.since);
+        const key = `${puuid}|${group}|${rows.length}|${rows[0] ? rows[0].id : ''}|${since ? 's' + since : only ? [...only].join(',') : ''}`;
         if (playedMemo.has(key)) return playedMemo.get(key);
         const cms = new Array(rows.length).fill(null);
         await pool(rows, 6, async (r, i) => { const raw = await cache.getMatch(r.id); if (raw) cms[i] = compactOf(raw); });
         const got = cms.filter(Boolean);
-        const inPatch = only ? got.filter(cm => only.has(cm.patch)) : got;
+        const inPatch = got.filter(cm => keepGame(cm, only, since));
         const out = { ok: true, list: C.playedWith(inPatch, puuid, identOf(puuid), 2).slice(0, 12), scanned: inPatch.length };
         playedMemo.clear(); playedMemo.set(key, out);
         return out;
@@ -776,9 +788,9 @@ function register(deps) {
         const cms = new Array(rows.length).fill(null);
         await pool(rows, 6, async (r, i) => { const raw = await cache.getMatch(r.id); if (raw) cms[i] = compactOf(raw); });
         const out = { ok: true, puuid, scanned: 0, games: 0, w: 0, pairs: [], lanes: [], partnerChamps: {} };
-        const pairs = new Map(), lanes = new Map(), only = patchSet(a.patches);
+        const pairs = new Map(), lanes = new Map(), only = patchSet(a.patches), since = sinceOf(a.since);
         for (const cm of cms) {
-            if (!cm || cm.remake || (only && !only.has(cm.patch))) continue;
+            if (!cm || cm.remake || !keepGame(cm, only, since)) continue;
             out.scanned++;
             const me = C.findMe(cm, puuid, identOf(puuid));
             if (!me) continue;
@@ -814,9 +826,9 @@ function register(deps) {
         const cms = new Array(rows.length).fill(null);
         await pool(rows, 6, async (r, i) => { const raw = await cache.getMatch(r.id); if (raw) cms[i] = compactOf(raw); });
         const out = { ok: true, puuid, scanned: 0, games: 0, w: 0, combos: [], lineups: [] };
-        const combos = new Map(), lineups = new Map(), only = patchSet(a.patches);
+        const combos = new Map(), lineups = new Map(), only = patchSet(a.patches), since = sinceOf(a.since);
         for (const cm of cms) {
-            if (!cm || cm.remake || (only && !only.has(cm.patch))) continue;
+            if (!cm || cm.remake || !keepGame(cm, only, since)) continue;
             out.scanned++;
             const me = C.findMe(cm, puuid, identOf(puuid));
             if (!me) continue;

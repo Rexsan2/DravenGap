@@ -58,11 +58,11 @@ const HIST = {
         R.ok('3-stack planner: roles from your games together, your record with all of them', planned && /3-stack planner/.test(st.text) && st.roles.join() === 'MIDDLE,JUNGLE,BOTTOM' && /All 3 of you together: 2-1/.test(st.text) && st.picks >= 3, st);
         R.ok('group history asked for both friends', groupCalls.length >= 1 && groupCalls[groupCalls.length - 1].partners.map(p => p.gameName).join() === 'Alpha,Bravo', groupCalls.slice(-1));
         const sc = await h.ev(`(async () => { const r = await DD.stackCombos({ slots: [{ role: 'MIDDLE', pool: null }, { role: 'JUNGLE', pool: null }, { role: 'BOTTOM', pool: null }], limit: 20 });
-            const ok = r.combos.every((c, i) => Math.abs(c.edge - (c.exp.reduce((t, x) => t + x - 0.5, 0) + c.pairs.reduce((t, p) => t + p.syn, 0))) < 1e-12 && (i === 0 || c.edge <= r.combos[i - 1].edge) && new Set(c.champs).size === 3 && c.pairs.length === 3);
+            const ok = r.combos.every((c, i) => Math.abs(c.edge - (c.exp.reduce((t, x, k) => t + x - c.ref[k], 0) + c.pairs.reduce((t, p) => t + p.syn, 0))) < 1e-12 && (i === 0 || c.edge <= r.combos[i - 1].edge) && new Set(c.champs).size === 3 && c.pairs.length === 3);
             const two = await DD.stackCombos({ slots: [{ role: 'MIDDLE', pool: ['Ahri'] }, { role: 'JUNGLE', pool: ['LeeSin'] }], limit: 1 });
             const d = await DD.duoPairDetail({ a: 'Ahri', roleA: 'MIDDLE', b: 'LeeSin', roleB: 'JUNGLE' });
             return { ok, n: r.combos.length, count: r.count, twoEdge: two.combos[0] && two.combos[0].edge, pairEdge: d.edge, bad: await DD.stackCombos({ slots: [{ role: 'MIDDLE' }, { role: 'MIDDLE' }] }) }; })()`);
-        R.ok('combo value = every Exp WR over 50% + every two\'s synergy, best first; a 2-stack equals the pair edge', sc.ok && sc.n === 20 && Math.abs(sc.twoEdge - sc.pairEdge) < 1e-12 && sc.bad === null, sc);
+        R.ok('combo value = every Exp WR over its role average + every two\'s synergy, best first; a 2-stack equals the pair edge', sc.ok && sc.n === 20 && Math.abs(sc.twoEdge - sc.pairEdge) < 1e-12 && sc.bad === null, sc);
         // a combo you played shows your record
         const rec = await h.ev(`(() => { const r = [...document.querySelectorAll('#premades-root [data-played]')]; return r.length ? r[0].textContent.replace(/\\s+/g, ' ') : ''; })()`);
         R.ok('the combo you played with all of them is listed with its record', /Ahri \+ Lee Sin \+ Jinx\s*2-1/.test(rec), rec);

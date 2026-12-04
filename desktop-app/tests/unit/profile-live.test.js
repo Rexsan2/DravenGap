@@ -68,7 +68,8 @@ let asserts = 0; const ok = (c, m) => { asserts++; assert(c, m); }; const eq = (
   eq(ids({ ...solo(40, 15), mastery: { points: 99999 } }), ['smurf'], '73% over 55 games');
   eq(ids({ ...solo(70, 40), mastery: { points: 99999 } }), ['veteran'], '64% over 110 games: not a smurf');
   eq(ids({ ...solo(9, 2), mastery: { points: 99999 } }), [], 'under 15 games');
-  eq(ids({ ...solo(30, 20), summonerLevel: 38, mastery: { points: 99999 } }), ['smurf'], 'level 38 with 60%');
+  eq(ids({ ...solo(12, 2), summonerLevel: 38, mastery: { points: 99999 } }), ['smurf'], 'level 38 with 12-2: the binomial tail is under 1% (maths audit P14)');
+  eq(ids({ ...solo(30, 20), summonerLevel: 38, mastery: { points: 99999 } }), [], 'level 38 with 60% over 50 games is 10% by luck: not flagged any more');
   eq(ids({ ...solo(30, 30), summonerLevel: 38, mastery: { points: 99999 } }), [], 'level 38 with 50%');
   eq(ids({ bot: true, ...solo(100, 0) }), []); eq(ids({}), []);
   ok(LV.computeTags({ ...solo(60, 60), form: { results: [true, true, true] } })[0].tip.includes('3 wins'), 'tooltip explains the rule');

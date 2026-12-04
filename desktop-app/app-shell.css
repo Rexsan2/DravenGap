@@ -1,22 +1,138 @@
-/* desktop-app/app-shell.css: command palette and toasts (app-shell.js). App tokens only. */
-.dg-toasts { position: fixed; right: 16px; bottom: 28px; display: flex; flex-direction: column; gap: 8px; z-index: 3000; max-width: min(420px, calc(100vw - 32px)); }
-.dg-toast { display: flex; align-items: center; gap: 10px; background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); border-left: 3px solid var(--accent-color);
-    border-radius: 8px; padding: 9px 12px; font-size: 0.85rem; box-shadow: 0 6px 20px rgba(0,0,0,0.45); animation: dg-in .2s ease-out; }
-.dg-toast span { flex: 1; }
-.dg-toast button { padding: 3px 9px; font-size: 0.8rem; }
-.dg-toast i { font-style: normal; cursor: pointer; color: var(--text-secondary); font-size: 1.1rem; line-height: 1; }
-.dg-toast.out { opacity: 0; transform: translateY(6px); transition: opacity .25s, transform .25s; }
-@keyframes dg-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* desktop-app/app-shell.css: command palette and toasts (app-shell.js). */
 
-.dg-pal-back { position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 2500; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
-.dg-pal { width: min(620px, calc(100vw - 32px)); background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; box-shadow: 0 16px 48px rgba(0,0,0,0.6); overflow: hidden; }
-.dg-pal-in { width: 100%; box-sizing: border-box; border: none; border-bottom: 1px solid var(--border-color); background: transparent; color: var(--text-primary); font-size: 1.05rem; padding: 14px 16px; outline: none; }
-.dg-pal-list { max-height: 52vh; overflow-y: auto; padding: 6px 0; }
-.dg-pal-item { display: flex; align-items: center; gap: 10px; padding: 7px 16px; cursor: pointer; }
-.dg-pal-item.on { background: rgba(96,165,250,0.14); }
-.dg-pal-item img { width: 24px; height: 24px; border-radius: 4px; }
-.dg-pal-dot { width: 24px; height: 24px; border-radius: 4px; background: rgba(255,255,255,0.05); flex: none; }
-.dg-pal-l { flex: 1; }
-.dg-pal-h { color: var(--text-secondary); font-size: 0.8rem; }
-.dg-pal-empty { padding: 14px 16px; color: var(--text-secondary); font-size: 0.9rem; }
-.dg-pal-foot { border-top: 1px solid var(--border-color); padding: 7px 16px; font-size: 0.75rem; color: var(--text-secondary); }
+.dg-toasts {
+    position: fixed;
+    right: 18px;
+    bottom: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 3000;
+    max-width: min(420px, calc(100vw - 32px));
+}
+.dg-toast {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    border: 1px solid var(--border-strong);
+    border-left: 3px solid var(--accent-color);
+    border-radius: var(--radius-md);
+    padding: 10px 13px;
+    font-size: 0.84rem;
+    box-shadow: var(--shadow-md);
+    animation: dg-in 0.2s cubic-bezier(0.2, 0, 0, 1);
+}
+.dg-toast span { flex: 1; line-height: 1.4; }
+.dg-toast button {
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    background: var(--accent-soft);
+    border-color: rgba(96, 165, 250, 0.35);
+    color: var(--accent-color);
+    font-weight: 600;
+}
+.dg-toast button:hover { background: var(--accent-color); color: #09101d; }
+.dg-toast i {
+    font-style: normal;
+    cursor: pointer;
+    color: var(--text-muted);
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0 2px;
+}
+.dg-toast i:hover { color: var(--text-primary); }
+.dg-toast.out { opacity: 0; transform: translateY(6px); transition: opacity 0.22s, transform 0.22s; }
+@keyframes dg-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* Command Palette (Ctrl+K) */
+.dg-pal-back {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 8, 14, 0.68);
+    backdrop-filter: blur(6px);
+    z-index: 2500;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 11vh;
+}
+.dg-pal {
+    width: min(600px, calc(100vw - 32px));
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    animation: dg-pal-in 0.14s ease-out;
+}
+@keyframes dg-pal-in { from { opacity: 0; transform: translateY(-8px) scale(0.985); } to { opacity: 1; transform: none; } }
+.dg-pal-in {
+    width: 100%;
+    box-sizing: border-box;
+    border: none;
+    border-bottom: 1px solid var(--border-color);
+    border-radius: 0;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-size: 0.98rem;
+    padding: 14px 18px;
+    outline: none;
+    box-shadow: none !important;
+}
+.dg-pal-list { max-height: 52vh; overflow-y: auto; padding: 6px; }
+.dg-pal-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 8px 12px;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background-color 0.1s;
+}
+.dg-pal-item.on { background: var(--accent-soft); }
+.dg-pal-item.on .dg-pal-l { color: var(--text-primary); font-weight: 600; }
+.dg-pal-item img { width: 26px; height: 26px; border-radius: 5px; flex: none; }
+.dg-pal-dot {
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+}
+.dg-pal-dot::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    opacity: 0.65;
+}
+.dg-pal-item.on .dg-pal-dot::before {
+    background: var(--accent-color);
+    opacity: 1;
+    box-shadow: 0 0 6px rgba(96, 165, 250, 0.7);
+}
+.dg-pal-l { flex: 1; font-size: 0.88rem; }
+.dg-pal-h {
+    color: var(--text-muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.04);
+}
+.dg-pal-item.on .dg-pal-h { color: var(--accent-color); background: rgba(96, 165, 250, 0.14); }
+.dg-pal-empty { padding: 20px 16px; color: var(--text-secondary); font-size: 0.88rem; text-align: center; }
+.dg-pal-foot {
+    border-top: 1px solid var(--border-subtle);
+    background: var(--bg-primary);
+    padding: 8px 16px;
+    font-size: 0.74rem;
+    color: var(--text-muted);
+}
+.dg-pal-foot b { color: var(--text-secondary); }

@@ -41,8 +41,8 @@ const hist = { ok: true, puuid: 'P'.padEnd(78, 'x'), scanned: 300, games: 23, w:
         R.ok('history asked for the owner + partner', histCalls.length >= 1 && histCalls[0].partner.gameName === 'Alpha' && (histCalls[0].owner.puuid || histCalls[0].owner.gameName === 'TestOwner'), histCalls[0]);
         // model checks
         const d = await h.ev(`DD.duoPairs({ roleA: 'MIDDLE', roleB: 'JUNGLE' })`);
-        const formula = d.pairs.every(p => Math.abs(p.edge - ((p.expA - 0.5) + (p.expB - 0.5) + p.syn)) < 1e-12) && d.pairs.every((p, i) => i === 0 || p.edge <= d.pairs[i - 1].edge);
-        R.ok('pair edge = both Exp WRs over 50% + synergy, best first', formula && d.pairs.length === 15, d.pairs.slice(0, 2));
+        const formula = d.pairs.every(p => Math.abs(p.edge - ((p.expA - p.refA) + (p.expB - p.refB) + p.syn)) < 1e-12) && d.pairs.every((p, i) => i === 0 || p.edge <= d.pairs[i - 1].edge);
+        R.ok('pair edge = both Exp WRs over their role averages + synergy, best first', formula && d.pairs.length === 15, d.pairs.slice(0, 2));
         const top = d.pairs[0];
         await h.ev(`document.getElementById('rec-tab-btn').click(); document.querySelector("[data-side='left'][data-role='MIDDLE'] .suggest-btn").click(); 1`);
         await h.waitFor(`!!document.querySelector('#recommendation-list li[data-champion-name="${top.a}"]')`, 10000);

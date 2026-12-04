@@ -25,10 +25,15 @@
         hist: null, histKey: '', data: null, sig: '', busy: false, rerun: false, timer: null, typed: '', typedNote: '', userRoles: false, pinfo: {}, relaxed: null };
     const pts = v => (v == null || !isFinite(v) ? '–' : `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}`);
     const pct = v => (v == null ? '–' : (v * 100).toFixed(1) + '%');
-    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${p > 0.995 ? '>99%' : p < 0.005 ? '<1%' : Math.round(p * 100) + '%'}</span>`);
+    const pp = p => (p == null ? '–' : `<span class="${DD.ppClass ? DD.ppClass(p) : ''}">${DD.fmtPP(p)}</span>`);
+    // an Exp WR is green above its role's average win rate (ref, ~51.7% in Emerald+), not above 50% (maths audit D1)
+    const expCell = (v, ref, p) => `<td class="${v == null ? '' : (p != null ? p >= 0.5 : v >= (ref == null ? 0.5 : ref)) ? 'delta-pos' : 'delta-neg'}" title="${ref == null ? '' : 'Role average ' + pct(ref)}${p != null ? ' · chance above it ' + DD.fmtPP(p) : ''}">${pct(v)}</td>`;
+    // the model uses the duo prior only for exactly Bot + Support (classifyRelationship): any other pair uses the ally prior (V6)
+    const isDuoPrior = (a, b) => (a === 'BOTTOM' && b === 'SUPPORT') || (a === 'SUPPORT' && b === 'BOTTOM');
     const champs = () => DD.getChampions() || [];
     const byKey = k => champs().find(c => Number(c.key) === Number(k)) || null;
     const byId = id => champs().find(c => c.id === id) || null;
+    const nameOf = id => (byId(id) || {}).name || id;
     const icon = id => { const c = byId(id), v = DD.getLatestPatch && DD.getLatestPatch(); return c && v ? `<img class="duo-ico" src="${DD.ddragonBase}/cdn/${v}/img/champion/${c.image.full}" alt="" onerror="this.style.visibility='hidden'">` : ''; };
     const roleOf = p => POS_ROLE[String(p || '').toUpperCase()] || null;
     const partnerKey = p => (p ? `${String(p.gameName).toLowerCase()}#${String(p.tagLine || '').toLowerCase()}` : '');
@@ -158,8 +163,8 @@
     }
 
     function boardSig() { return [...document.querySelectorAll('.role-slot')].map(s => s.dataset.champion || s.dataset.hover || '-').join(','); }
-    // the draft's data selection: Time Period, Rank, Min Games and Borrow strength (DD.duoPairs reads them), so changing one recomputes
-    const filterSig = () => [['time-period-select', 'value'], ['rank-select', 'value'], ['min-games-filter', 'value'], ['borrow-strength-toggle', 'checked']]
+    // the draft's data selection: Time Period, Rank, Min Games, Borrow strength and Role Freq (DD.duoPairs reads them), so changing one recomputes
+    const filterSig = () => [['time-period-select', 'value'], ['rank-select', 'value'], ['min-games-filter', 'value'], ['borrow-strength-toggle', 'checked'], ['role-rate-filter', 'value']]
         .map(([id, k]) => { const c = document.getElementById(id); return c ? c[k] : ''; }).join(',');
     const RETRY_MS = 10000;   // no draft data for the selection: tried again this often while the tab is open
     async function compute(force) {
@@ -249,6 +254,8 @@
         else if (d.error) html += `<div class="duo-box duo-m">${esc(d.error)}</div>`;
         else if (!d.pairs.length) html += `<div class="duo-box duo-m">No pairs: ${!d.candidatesA ? `nobody for ${ROLE_LABEL[S.roleA]}` : `nobody for ${ROLE_LABEL[S.roleB]}`} with these filters.</div>`;
         else {
+            const lk = [d.lockedA ? `${ROLE_LABEL[S.roleA]} ${nameOf(d.lockedA)}` : '', d.lockedB ? `${ROLE_LABEL[S.roleB]} ${nameOf(d.lockedB)}` : ''].filter(Boolean);
+            if (lk.length) html += `<div class="duo-box duo-note"><b>Locked in:</b> ${esc(lk.join(' and '))}. Only pairs with ${lk.length > 1 ? 'them' : 'that champion'} are listed.</div>`;
             if (S.relaxed) {
                 const x = S.relaxed, why = [];
                 if (x.poolA && !x.a) why.push(`nobody in your pool has ${ROLE_LABEL[S.roleA]} data`);
@@ -256,11 +263,11 @@
                 html += `<div class="duo-box duo-note warn"><b>No pair in both pools</b>${why.length ? ` (${why.join('; ')})` : ''}: showing all pairs.</div>`;
             }
             html += `<table class="bans-table duo-table"><thead><tr><th>#</th><th>You (${ROLE_LABEL[S.roleA]})</th><th>Partner (${ROLE_LABEL[S.roleB]})</th>
-                <th title="(Exp WR you - 50) + (Exp WR partner - 50) + synergy: how much the pair adds, in points">Pair edge</th><th title="Half of each direction's adjusted Δ, as in the draft verdict">Synergy</th><th>PP</th><th>Exp WR you</th><th>Exp WR partner</th></tr></thead><tbody>
+                <th title="(Exp WR you - your role's average) + (Exp WR partner - theirs) + synergy: how much the pair adds, in points">Pair edge</th><th title="The mean of the two directions' adjusted Δ (A with B, B with A); when only one exists, that one. ± is 1 SD">Synergy</th><th>PP</th><th>Exp WR you</th><th>Exp WR partner</th></tr></thead><tbody>
                 ${d.pairs.map((p, i) => `<tr><td>${i + 1}</td><td class="bans-champ">${icon(p.a)}${esc(p.aName)}</td><td class="bans-champ">${icon(p.b)}${esc(p.bName)}</td>
-                    <td class="${p.edge >= 0 ? 'delta-pos' : 'delta-neg'}"><b>${pts(p.edge)}</b></td><td class="${p.syn >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(p.syn)} <span class="duo-m">± ${(p.synSd * 100).toFixed(1)}</span></td>
-                    <td>${pp(p.synPp)}</td><td>${pct(p.expA)}</td><td>${pct(p.expB)}</td></tr>`).join('')}</tbody></table>
-                <p class="bans-note">${d.draftPicks ? `Takes the ${d.draftPicks} champion${d.draftPicks === 1 ? '' : 's'} already in the draft into account. ` : ''}Top ${d.candidatesA} for you and ${d.candidatesB} for your partner by Exp WR, then every pair of them. Synergy ${S.roleA === 'BOTTOM' || S.roleA === 'SUPPORT' ? 'for Bot + Support uses the duo prior' : 'uses the ally prior'}; it is shrunk like Shrunk Δ.</p>`;
+                    <td class="${p.edge >= 0 ? 'delta-pos' : 'delta-neg'}"><b>${pts(p.edge)}</b></td><td class="${p.syn >= 0 ? 'delta-pos' : 'delta-neg'}">${pts(p.syn)} <span class="duo-m">± ${(p.synSd * 100).toFixed(1)} (1 SD)</span>${p.synPrior ? ' <span class="duo-m" title="No games of this pair: only the prior">prior</span>' : ''}</td>
+                    <td>${pp(p.synPp)}</td>${expCell(p.expA, p.refA, p.pA)}${expCell(p.expB, p.refB, p.pB)}</tr>`).join('')}</tbody></table>
+                <p class="bans-note">${d.draftPicks ? `Takes the ${d.draftPicks} champion${d.draftPicks === 1 ? '' : 's'} already in the draft into account. ` : ''}Top ${d.candidatesA} for you and ${d.candidatesB} for your partner by Exp WR, then every pair of them. Synergy ${isDuoPrior(S.roleA, S.roleB) ? 'for Bot + Support uses the duo prior' : 'uses the ally prior'}; it is shrunk like Shrunk Δ. Role Freq applies to your pool and your partner's.</p>`;
         }
         paint('pairs', html);
     }
@@ -336,7 +343,7 @@
     }
     DD.onView(name => { if (name === 'draft' && S.timer && duoTabOn()) detect().then(() => compute(false)); });
     // Time Period / Rank / Min Games / Borrow strength changed while the tab is open: recompute now (compute's signature has them too)
-    for (const [id, evName] of [['time-period-select', 'change'], ['rank-select', 'change'], ['min-games-filter', 'input'], ['borrow-strength-toggle', 'change']]) {
+    for (const [id, evName] of [['time-period-select', 'change'], ['rank-select', 'change'], ['min-games-filter', 'input'], ['borrow-strength-toggle', 'change'], ['role-rate-filter', 'input']]) {
         const c = document.getElementById(id);
         if (c) c.addEventListener(evName, () => { if (S.timer && duoTabOn() && DD.currentView() === 'draft') setTimeout(() => compute(false), 0); });
     }

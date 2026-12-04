@@ -42,7 +42,10 @@ python evaluate.py --matches matches.jsonl --champion-stats cs.json --matchups m
 ```
 The dataset comes from a local path/URL or the public bucket (`--r2 <period>/<rank>`, downloaded once to
 `~/.cache/draftdiff_backtest`; delete the cached `metadata.json` to refresh it). The 150 MB matchup file loads in
-a few seconds and ~1 GB RAM. Use the same `--min-games` as the app (default 300).
+a few seconds and ~1 GB RAM. Use the same `--min-games` as the app (default 50, the app's default).
+For a current-patch or narrow-rank target, pass the dataset the app borrows strength from (`--ref-r2 days_30/emerald_plus`,
+or `--ref-stats/--ref-matchups`): it must contain the target's games. Without it the `current` config runs as
+`current_noref` (Borrow strength off).
 
 ### Team-level prediction
 For each match and each of the 10 champions the app's quantities are computed against the actual draft (all 9 other
@@ -57,7 +60,8 @@ enemy pair once per side), so `w = 0.5` removes the double counting. The weight 
 the data prefers.
 
 Variants reported per config: **a** `base` (base WR only), **b** `raw` (base + raw Total Δ), **c** `shrunk`
-(base + Σ k·d, the quantity PP is built on). The output also includes `dLL vs base` with a paired standard error:
+(base + Σ shrunk Δ, the quantity PP is built on), **d** `verdict` (the app's own draft verdict, `draft_verdict` =
+`getDraftVerdict`: logit P = Σ±[logit(b̃) − logit(m_role)] + ½Σ± logit(½ + Δ̃), no weight to tune). The output also includes `dLL vs base` with a paired standard error:
 if it is not clearly negative, the variant adds nothing over base WR.
 
 ### Metrics
@@ -109,29 +113,38 @@ change, update the Python and re-run `simulate.py`:**
 
 | Python | JS |
 |---|---|
-| `delta_sampling_variance` | `deltaSamplingVariance` |
-| `estimate_prior_variance` | `estimatePriorVariance` (constants `PP_DEFAULT_TAU`, `PP_MIN_TAU`, `PP_MAX_TAU`) |
-| `estimate_prior_variance_by_class`, `classify_relationship` | `estimatePriorVarianceByClass`, `classifyRelationship` (`PP_MIN_CLASS_ENTRIES`) |
-| `shrink_base_win_rates`, `combo_games` | `shrinkBaseWinRates`, `comboGames` (`BASE_WR_*` constants) |
-| `champion_terms` (+ `inflate_variance`) | the posterior loop in `getRecommendations` (min-games filter, partner-must-be-rated, `delta2` old-format fallback, `k = tau2/(tau2+se2)`, `1 + max(n-1,0)·PP_DELTA_CORRELATION`) and the delta sums of `getAnalysis` |
+| `delta_sampling_variance`, `delta_noise_factor` | `deltaSamplingVariance`, `deltaNoiseFactor` (`DELTA_NOISE_FACTOR`: 0.90 lane, 0.97 others) |
+| `prior_variance_stats`, `estimate_prior_variance(_by_class)` | `priorVarianceStats`, `estimatePriorVariance(ByClass)` (`PP_DEFAULT_TAU`, `PP_MIN_TAU`, `PP_MAX_TAU`, `PP_MIN_CLASS_ENTRIES`) |
+| `tau_thin_classes`, `apply_tau_floor` (applied in `Dataset`; donors optional) | `tauThinClasses`, `applyTauFloor` (`TAU_THIN_GAMES`, `TAU_THIN_NOISE_SHARE`, `TAU_FLOOR_PTS`) |
+| `classify_relationship` | `classifyRelationship` |
+| `shrink_base_win_rates`, `combo_games`, `Dataset.role_mean` | `shrinkBaseWinRates` (two-group prior split at `BASE_WR_OFFROLE_FREQ`, `roleMeans`), `comboGames`, `roleMeanOf` |
+| `reference_complement`, `estimate_deviation_variance`, `reference_prior_for`, `build_reference_prior`, `Dataset.attach_reference` | `referenceComplement` (incl. a target with no games: the whole reference row), `estimateDeviationVariance`, `referencePriorFor`, `buildReferencePrior`, `attachReferencePrior` (`REF_*`) |
+| `pair_effect` | `pairEffect` / `pairPrior`: measured posterior (Min Games gates only the zero-centred prior), prior for pairs without data (`withPrior`), null; old-format fallback with the raw base WRs |
+| `pick_row` (+ `champion_terms`, `inflate_variance`) | one `getRecommendations` row: raw sums of pairs with Min Games, Σ means, measured variance × design effect `1 + max(n-1,0)·PP_DELTA_CORRELATION` + prior variance of pairs without data, Exp WR |
+| `compute_expected_wr` | `computeExpectedWr` (`ref_wr`, `p_above_avg`, `p_win_gt_50`) |
+| `draft_verdict`, `view_pair_var` | `getDraftVerdict` (strength centred on role means; interaction variance over distinct pairs with the two views' covariance, `PAIR_VIEW_CORR`), `viewPairVar` |
 | `normal_cdf` | `normalCdf` (exact `erf` here instead of the A&S approximation) |
 | `parse_matchups` / `load_dataset` | dataset loading in `getDataset` (key `[pick, role, partner, partnerRole, relationship]`) |
+
+`python draftdiff_model.py` runs a self-check on toy data (measured / prior / under-Min-Games-with-reference pairs, the
+verdict, and role-mean centring: three average champions against two give 50%).
 
 ## Model variants <-> features
 Variants are `ModelConfig` objects (`standard_configs` in `draftdiff_model.py`); a new feature is one more config
 (or a new field in `champion_terms`). Select with `--configs`.
 
-| Config | tau prior | rho | base WR | Feature |
-|---|---|---|---|---|
-| `baseline` | pooled tau^2 | 0 | raw | 1.1: shrunk delta / PP as first shipped |
-| `perrel` | per class (lane, jungle, duo, enemy, ally) | 0 | raw | 1.2 per-relationship priors |
-| `current` | per class | `--rho` (0.1) | raw | + 1.4 correlation inflation (affects PP only, not the means) |
-| `current_baseshrink` | per class | `--rho` | shrunk (needs `--total-games` or `games` in the stats file) | + 1.5 base-WR shrinkage |
+| Config | tau prior | rho | base WR | noise | missing pairs | reference | Feature |
+|---|---|---|---|---|---|---|---|
+| `baseline` | pooled | 0 | raw | binomial | dropped (0 ± 0) | no | 1.1: shrunk delta / PP as first shipped |
+| `perrel` | per class | 0 | raw | binomial | dropped | no | + 1.2 per-relationship priors |
+| `v14` | per class | `--rho` (0.1) | raw | binomial | dropped | no | + 1.4 correlation inflation (the old `current`) |
+| `current` (= `current_baseshrink`) | per class, thin-data floor | `--rho` | shrunk, two groups | ×0.90 / ×0.97 | prior variance (and the reference mean) | yes, when `--ref-*` is given | the app as shipped on 2026-11-06 |
+| `current_noref` | as `current` | `--rho` | as `current` | as `current` | prior variance | no | Borrow strength off |
 
-Not covered yet (not implemented in the JS when this was written): 1.6 rank borrowing (needs a second dataset as
-prior mean: add a `ref_ds` argument to `champion_terms`), 1.7 patch blending, 1.3 Exp. WR / P(WR>50%) (the
-`shrunk` team prediction here is the corresponding quantity). Note rho and the correlation inflation change only
-PP/SD, so `rho` is evaluated through the PP tables and the replication fit, not through log loss.
+Base-WR shrinkage needs `--total-games` or `games` in the stats file (the R2 metadata supplies it for `--r2`).
+Not mirrored: the blind-pick expected lane effect in Exp WR (finished drafts always have the lane opponent), P(best)
+(1.8), the personal For you. Note rho and the correlation inflation change only PP/SD, so `rho` is evaluated through the
+PP tables and the replication fit, not through log loss.
 
 ## Choosing the default ranking
 On real data compare `dLL vs base` for `raw` and `shrunk` (and the slopes). If `shrunk` beats `raw`, which is the
