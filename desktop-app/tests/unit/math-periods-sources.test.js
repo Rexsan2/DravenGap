@@ -36,10 +36,14 @@ const src = fs.readFileSync(APP + 'lolalytics-scraper.js', 'utf8');
 ok(/MIN_GAMES_FOR_TEAM_DATA = 100/.test(src), 'local synergy threshold 100');
 
 // ---------- T12 / T8: bucket scraper ----------
-const py = fs.readFileSync(path.join(APP, '..', 'scripts', 'scrape_lolalytics.py'), 'utf8');
-ok(/MIN_GAMES_FOR_TEAM_DATA = 100/.test(py) && />= MIN_GAMES_FOR_TEAM_DATA/.test(py), 'bucket scraper: the same synergy threshold');
-ok(/async def fetch_with_retry/.test(py) && /\(403, 429\)/.test(py) && /RETRY_BACKOFF_S \* \(attempt \+ 1\)/.test(py), 'bucket scraper: retries 403 / 429 / 5xx with back-off');
-ok(/"failed_by_dataset": failed_by_dataset/.test(py) && /"data_patch_by_dataset": data_patch_by_dataset/.test(py), 'bucket scraper: failures and the data patch go into metadata.json');
+// (scripts/scrape_lolalytics.py is kept out of the repository (.git/info/exclude): these checks run only where it exists)
+const pyFile = path.join(APP, '..', 'scripts', 'scrape_lolalytics.py');
+if (fs.existsSync(pyFile)) {
+    const py = fs.readFileSync(pyFile, 'utf8');
+    ok(/MIN_GAMES_FOR_TEAM_DATA = 100/.test(py) && />= MIN_GAMES_FOR_TEAM_DATA/.test(py), 'bucket scraper: the same synergy threshold');
+    ok(/async def fetch_with_retry/.test(py) && /\(403, 429\)/.test(py) && /RETRY_BACKOFF_S \* \(attempt \+ 1\)/.test(py), 'bucket scraper: retries 403 / 429 / 5xx with back-off');
+    ok(/"failed_by_dataset": failed_by_dataset/.test(py) && /"data_patch_by_dataset": data_patch_by_dataset/.test(py), 'bucket scraper: failures and the data patch go into metadata.json');
+} else console.log('skip: scripts/scrape_lolalytics.py is not in this checkout (bucket scraper checks)');
 
 (async () => {
     // patchnotes-main: parser version 2 stores itemsText; an older version's cache is served when the page can't be read

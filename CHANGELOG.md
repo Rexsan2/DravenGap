@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0 (2026-12-04): automatic updates
+
+**From 1.2.0 or older:** download and install this version once by hand; from here on DravenGap updates itself.
+
+- DravenGap checks GitHub Releases at start-up (and every 4 hours while it runs in the tray) and downloads a new version in the background while you keep using it.
+- Updates are differential: only the changed blocks of the installer are downloaded (about 1.7 MB of 109 MB for a code-only change, measured on two builds), with the full installer as the fallback when patching is not possible or fails its checksum.
+- When the update is ready, a slim banner at the top says so, with "See what's new" and "restart DravenGap". Quitting DravenGap (or starting it again while it sits in the tray) installs it too.
+- Quitting during the download asks first, with its progress: wait (DravenGap closes and installs once the download is done) or exit now (the download is cancelled and starts again next time).
+- Champion and item images now sit next to the app archive instead of inside it, so a code change no longer re-downloads them.
+- Personal builds never update themselves.
+
+### Fixes
+
+- Builds: switching champion right after a download finished could download the new champion's saved, fresh data again (the saved copy was dropped from memory while it loaded)
+
 ## 1.2.0 (2026-12-04): maths fixes
 
 A full audit of the statistics (72 findings, checked on real data) and fixes for all of them. Highlights: "average" is now the bracket's real average (51.7% in Emerald+, not 50%); pairs without enough games count with their prior uncertainty instead of as certain zeros; DD Score is role-neutral (checked on 591 Master+ games: every role averages 5.35–5.47 with 18–22% of MVP/ACE badges); Builds PP uses a pick-rate-dependent prior (next-patch slope 0.9–1.15 instead of up to 1.85).

@@ -477,6 +477,19 @@ const trayApp = require('./tray-main').register({
     app, getMainWindow: () => mainWindowRef, createWindow: () => createWindow(), settingsFilePath,
     iconPath: path.join(__dirname, 'assets/dravengap.png'), openMini: () => miniWindow.open()
 });
+// Automatic updates from GitHub Releases (updater-main.js; update:*): background differential download, "restart" banner,
+// install on quit. Off in a dev run, in a personal build (it would replace the build carrying the key) and with DG_NO_UPDATER.
+const UPDATE_REPO = { owner: 'Rexsan2', repo: 'DravenGap' };   // also package.json build.publish
+const updaterEnabled = app.isPackaged && trayApp.single && !process.env.DG_NO_UPDATER && !(builtinKeyPath && fs.existsSync(builtinKeyPath));
+const updaterLib = updaterEnabled ? require('electron-updater') : null;
+const updater = require('./updater-main').register({
+    app, ipcMain, enabled: updaterEnabled,
+    autoUpdater: updaterLib && updaterLib.autoUpdater, CancellationToken: updaterLib && updaterLib.CancellationToken,
+    getMainWindow: () => mainWindowRef, showMain: () => trayApp.show && trayApp.show(),
+    releaseUrl: v => v ? `https://github.com/${UPDATE_REPO.owner}/${UPDATE_REPO.repo}/releases/tag/v${v}` : null,
+});
+if (trayApp.setQuitGuard) trayApp.setQuitGuard(updater.quitGuard);
+if (trayApp.setRelaunchHook) trayApp.setRelaunchHook(updater.relaunchRequested);   // close to tray + start again = update
 diagnostics.register({                            // Settings > Diagnostics: store sizes, back-off state, export (diag:*)
     ipcMain, userDataPath, getLogs: logRing.lines,
     coachless: { rateLimitStatus: () => coachlessRunner.rateLimitStatus(), isRunning: () => coachlessRunner.isRunning() },
@@ -588,6 +601,7 @@ function createWindow() {
   // would save its un-maximized hidden state over the real one)
   mainWindow.on('close', () => { if (everShown) saveWindowState(mainWindow); });
   mainWindowRef = mainWindow;
+  mainWindow.on('session-end', () => updater.bypassGuard());   // Windows shutdown / sign-out: no "update is installing" dialog
   mainWindow.on('closed', () => { mainWindowRef = null; miniWindow.close(); }); // the mini window never outlives the app
 }
 

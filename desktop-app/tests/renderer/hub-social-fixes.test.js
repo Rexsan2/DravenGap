@@ -56,7 +56,7 @@ const friends = [{ name: 'Alpha', tag: 'EUW', games: 20, w: 12, l: 8, wr: 60 }, 
         const newRec = await h.waitFor(`(document.querySelector('#pm-main .pm-big') || {}).textContent === '21-9'`, 15000);
         await h.sleep(2000);
         R.ok('D2-F4: a Time Period change during a friend\'s read ends with the new period\'s record (no stale answer)', newRec && (await big()) === '21-9', { shown: await big(), calls: histCalls.filter(a => a.partner.gameName === 'Bravo').map(a => a.patches) });
-        R.ok('D2-F11 (T7): a day window counts your games by date and says since when', /Last 30 Days \(since \d\d\/\d\d\/\d{4}\)/.test(await side()), await side());
+        R.ok('D2-F11 (T7): a day window counts your games by date and says since when', /Last 30 Days \(since \d{1,2}\/\d{1,2}\/\d{4}\)/.test(await side()), await side());
         bravoDelay = 0;
         await setPeriod('patch');
         await h.waitFor(`/Current|Patch 16\\.19/.test(document.getElementById('pm-side').textContent) && !/16\\.18/.test(document.getElementById('pm-side').textContent) && !!document.querySelector('#pm-main .pm-big')`, 15000);

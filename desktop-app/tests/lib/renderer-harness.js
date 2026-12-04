@@ -63,7 +63,8 @@ const FEATURE_CHANNELS = ['profile:backfill', 'profile:backfill-cancel', 'profil
     'profile:matches', 'profile:match', 'profile:me', 'profile:played', 'profile:progress', 'profile:refresh', 'profile:scout', 'profile:seasons', 'profile:static',
     'profile:test-key', 'profile:timeline', 'profile:owner', 'profile:session', 'profile:lp-history', 'profile:duo', 'profile:duo-history', 'profile:group-history', 'profile:champ-summary', 'profile:multi',
     'aram:champ-snapshot', 'build:skills', 'arena:tier-list', 'arena:champ-select',   // (mini:* and diag:* are left out: some tests register the real mini-main / diagnostics-main)
-    'aram:cache-info', 'aram:champ-select', 'aram:champion', 'aram:items', 'aram:tier-list', 'lcu:status', 'lcu:apply-runes', 'lcu:apply-spells', 'lcu:apply-itemset', 'patch:notes', 'lcu:replay-state', 'lcu:replay-open', 'lcu:replay-seek', 'lcu:replay-enable-api'];
+    'aram:cache-info', 'aram:champ-select', 'aram:champion', 'aram:items', 'aram:tier-list', 'lcu:status', 'lcu:apply-runes', 'lcu:apply-spells', 'lcu:apply-itemset', 'patch:notes', 'lcu:replay-state', 'lcu:replay-open', 'lcu:replay-seek', 'lcu:replay-enable-api',
+    'update:get-state', 'update:restart', 'update:quit-choice'];
 
 // userData: reuse a folder across restarts (several boots of one test); default is a new scratch folder.
 // offscreen: render without a visible window but keep painting, so screenshots (shot) are current
@@ -92,7 +93,8 @@ exports.boot = async function boot({ userData, meta, ipc = {}, show = false, off
         'sync-riot-history': () => ({ added: 0, games: [] }), 'scrape-cancel': () => true,
         'scrape-start': (e, jobs, opts) => { scrapeCalls.push({ jobs, opts }); return ipc.scrapeStart ? ipc.scrapeStart(jobs, opts) : { ok: true }; },
         'coachless-status': () => ({ running: false, jobs: [], index: 0 }), 'coachless-rate-status': () => ({ blockedUntil: 0 }), 'coachless-patches': () => [],
-        'lcu:status': () => ({ ok: false, code: 'NO_CLIENT', error: 'League client not running (test)' })
+        'lcu:status': () => ({ ok: false, code: 'NO_CLIENT', error: 'League client not running (test)' }),
+        'update:get-state': () => ({ status: 'disabled' }), 'update:restart': () => false, 'update:quit-choice': () => ({ status: 'disabled' })   // updater-main.js: off in a dev run
     };
     ipcMain.removeAllListeners('is-builtin-key');
     ipcMain.on('is-builtin-key', e => { e.returnValue = !!builtinKey; });   // personal build (builtin-mode.js)

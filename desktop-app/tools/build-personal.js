@@ -28,6 +28,8 @@ const config = {
     ...pkg.build,
     productName: 'DravenGap',
     artifactName: 'DravenGap Personal Setup ${version}.${ext}',
+    win: { ...pkg.build.win, artifactName: 'DravenGap Personal Setup ${version}.${ext}' },   // (win's name wins over the top-level one)
+    publish: null,   // no app-update.yml: a personal build never updates itself to the public build (updater-main.js checks too)
     extraResources: [{ from: '.personal/seed', to: 'seed' }, { from: '.personal/app-data.bin', to: 'app-data.bin' }]
 };
 const cfgFile = path.join(P, 'builder-config.json');

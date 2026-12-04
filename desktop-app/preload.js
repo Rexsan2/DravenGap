@@ -1,7 +1,7 @@
 // desktop-app/preload.js
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
-const FEATURE_CHANNEL = /^(profile|aram|arena|build|lcu|diag|mini|seed|patch):[a-z0-9-]+$/;
+const FEATURE_CHANNEL = /^(profile|aram|arena|build|lcu|diag|mini|seed|patch|update):[a-z0-9-]+$/;
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Favorites
@@ -62,7 +62,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     }
   },
 
-  // Feature modules (profile-main, aram-main, arena-main, skills-main, lcu-apply, diagnostics-main, mini-main): channels under their own prefixes only.
+  // Feature modules (profile-main, aram-main, arena-main, skills-main, lcu-apply, diagnostics-main, mini-main, updater-main): channels under their own prefixes only.
   feature: {
     invoke: (channel, ...args) => FEATURE_CHANNEL.test(channel)
       ? ipcRenderer.invoke(channel, ...args)

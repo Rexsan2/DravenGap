@@ -1,0 +1,111 @@
+/* desktop-app/update-banner.css: the "update ready" banner and the "an update is installing" exit dialog (update-banner.js).
+   The banner follows GitHub Desktop's: one slim line across the top of the workspace, info icon, text with two inline links
+   ("See what's new" / "restart DravenGap") and a dismiss ×. It sits in the layout (it pushes the page down a little) rather
+   than over it, so it never hides a control. */
+
+.update-banner {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 -18px;                 /* edge to edge across .app-container's side padding */
+    padding: 7px 12px 7px 18px;
+    background: rgba(96, 165, 250, 0.10);
+    border-bottom: 1px solid rgba(96, 165, 250, 0.30);
+    color: var(--text-primary);
+    font-size: 0.84rem;
+    line-height: 1.4;
+    animation: ub-in 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+@keyframes ub-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.update-banner .ub-icon { flex: none; width: 16px; height: 16px; color: var(--accent-color); }
+.update-banner .ub-text { flex: 1; min-width: 0; }
+.update-banner .ub-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent-color);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+}
+.update-banner .ub-link:hover { color: var(--accent-hover); text-decoration: underline; background: none; }
+.update-banner .ub-link:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 3px; }
+.update-banner .ub-close {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 1.05rem;
+    line-height: 1;
+}
+.update-banner .ub-close:hover { color: var(--text-primary); background: var(--bg-hover); }
+
+/* Exit while an update downloads */
+.uq-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 4000;                    /* above modals (settings) and toasts */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5, 8, 13, 0.62);
+    animation: ub-fade 0.15s ease;
+}
+@keyframes ub-fade { from { opacity: 0; } to { opacity: 1; } }
+.uq-card {
+    position: relative;
+    width: min(420px, calc(100vw - 40px));
+    padding: 20px 22px 18px;
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+}
+.uq-card h2 { margin: 0 0 6px; font-size: 1.02rem; color: var(--text-primary); }
+.uq-card p { margin: 0 0 14px; font-size: 0.86rem; line-height: 1.5; color: var(--text-secondary); }
+.uq-close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    justify-content: center;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 1.1rem;
+}
+.uq-close:hover { color: var(--text-primary); background: var(--bg-hover); }
+.uq-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-subtle);
+    overflow: hidden;
+}
+.uq-bar > div {
+    height: 100%;
+    width: 0;
+    background: var(--accent-color);
+    border-radius: inherit;
+    transition: width 0.25s ease;
+}
+.uq-meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 6px 0 16px;
+    font-size: 0.76rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.uq-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.uq-actions .uq-waiting { margin-right: auto; font-size: 0.8rem; color: var(--text-secondary); }

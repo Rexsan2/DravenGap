@@ -6,6 +6,10 @@ const { readJson, writeJsonAtomic } = require('./json-store');
 
 function register({ app, getMainWindow, createWindow, settingsFilePath, iconPath, openMini }) {
     let tray = null, quitting = false, hintShown = false;
+    // updater-main.js: true while an update downloads and the user has not chosen yet (it shows "an update is installing")
+    let quitGuard = () => false;
+    // updater-main.js: true when starting DravenGap again (while it sits in the tray) installs a ready update instead
+    let relaunchHook = () => false;
     const readSettings = () => { try { return readJson(settingsFilePath, {}) || {}; } catch (e) { return {}; } };
     const trayMode = () => readSettings().trayMode !== false;
     const startedHidden = process.argv.includes('--hidden');
@@ -18,7 +22,7 @@ function register({ app, getMainWindow, createWindow, settingsFilePath, iconPath
         w.show();
         w.focus();
     }
-    function quit() { quitting = true; app.quit(); }
+    function quit() { app.quit(); }   // before-quit sets quitting, unless the updater holds the quit
 
     function applyLogin(settings) {
         // only the installed app registers itself (a dev run would register electron.exe)
@@ -60,14 +64,18 @@ function register({ app, getMainWindow, createWindow, settingsFilePath, iconPath
 
     // one instance: a second start shows the running one
     if (!app.requestSingleInstanceLock()) { app.quit(); return { single: false }; }
-    app.on('second-instance', show);
-    app.on('before-quit', () => { quitting = true; });
+    app.on('second-instance', () => { if (!relaunchHook()) show(); });
+    app.on('before-quit', e => {
+        if (!quitting && quitGuard()) { e.preventDefault(); return; }
+        quitting = true;
+    });
 
     // the main window: closing hides it while tray mode is on
     function attach(win) {
         ensureTray();
         win.on('close', e => {
-            if (quitting || !trayMode()) return;
+            if (quitting) return;
+            if (!trayMode()) { if (quitGuard()) e.preventDefault(); return; }   // closing is quitting: same question as Quit
             e.preventDefault();
             win.hide();
             if (!hintShown && Notification.isSupported()) {
@@ -78,7 +86,8 @@ function register({ app, getMainWindow, createWindow, settingsFilePath, iconPath
     }
     app.whenReady().then(() => { ensureTray(); applyLogin(readSettings()); });
 
-    return { single: true, attach, settingsChanged, startedHidden, isQuitting: () => quitting, show };
+    return { single: true, attach, settingsChanged, startedHidden, isQuitting: () => quitting, show,
+        setQuitGuard: fn => { quitGuard = fn || (() => false); }, setRelaunchHook: fn => { relaunchHook = fn || (() => false); } };
 }
 
 module.exports = { register };

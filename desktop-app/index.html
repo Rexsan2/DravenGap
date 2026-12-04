@@ -1069,6 +1069,7 @@
     <link rel="stylesheet" href="dodgeball-view.css"> <!-- Mundo Dodgeball styles (owned by dodgeball-view.js) -->
     <link rel="stylesheet" href="ui-states.css"> <!-- shared loading / empty / error states, compact density (ui-states.js) -->
     <link rel="stylesheet" href="onboarding.css"> <!-- first-run setup card (onboarding.js) -->
+    <link rel="stylesheet" href="update-banner.css"> <!-- "update ready" banner, exit-while-updating dialog (update-banner.js) -->
     <script src="patch-notes.js"></script>
     <script src="background-settings.js" defer></script> <!-- tray / Start with Windows checkboxes (tray-main.js) --> <!-- buff / nerf / adjust marks from the patch notes (DDPatchNotes) -->
     <script src="seed-import.js"></script> <!-- personal build: packed data -> IndexedDB on first start (DDSeed) -->
@@ -3953,16 +3954,21 @@
             }
             const buildsDatasetGen = new Map(); // patch -> bumped on every store/clear, so a load that started earlier can't cache stale data
             async function loadBuildsDataset(patch) {
-                if (buildsDatasetCache.has(patch)) return buildsDatasetCache.get(patch);
-                const gen = buildsDatasetGen.get(patch) || 0;
-                let rec = null;
-                try { rec = await dsGet('builds', buildsKey(patch)); } catch (e) { return null; }
-                if (!rec) return null;
-                const data = await dsDecode(rec.data, rec.enc);
-                try { (await loadBuildsDetails(patch)).forEach(d => applyBuildsDetail(data, d)); }
-                catch (e) { console.warn('Could not read builds details for', patch, e); }
-                if ((buildsDatasetGen.get(patch) || 0) === gen) buildsDatasetCache.set(patch, data);
-                return data;
+                // A store to this patch while it loads (another champion's download finishing) makes the read stale: read it again,
+                // so the caller gets the newest copy AND it is cached (an uncached copy made buildsHasChampion see it as missing and
+                // download a saved, fresh champion-role again).
+                for (let attempt = 0; ; attempt++) {
+                    if (buildsDatasetCache.has(patch)) return buildsDatasetCache.get(patch);
+                    const gen = buildsDatasetGen.get(patch) || 0;
+                    let rec = null;
+                    try { rec = await dsGet('builds', buildsKey(patch)); } catch (e) { return null; }
+                    if (!rec) return null;
+                    const data = await dsDecode(rec.data, rec.enc);
+                    try { (await loadBuildsDetails(patch)).forEach(d => applyBuildsDetail(data, d)); }
+                    catch (e) { console.warn('Could not read builds details for', patch, e); }
+                    if ((buildsDatasetGen.get(patch) || 0) === gen) { buildsDatasetCache.set(patch, data); return data; }
+                    if (attempt >= 2) return data;   // stores keep coming: use this read (not cached), the next render reads again
+                }
             }
             // All stored on-demand details of one patch
             async function loadBuildsDetails(patch) {
@@ -4049,8 +4055,9 @@
                 const t = iso ? Date.parse(iso) : NaN;
                 return Number.isFinite(t) ? Date.now() - t : 0; // unknown age: not treated as stale
             }
-            function buildsHasChampion(patch, champion, role) {
-                const ds = buildsDatasetCache.get(patch);
+            // ds: the dataset to judge by (default: the cached one; bvFetchMissing passes the copy its view loaded when a store in
+            // between dropped it from the cache, so a saved record is not taken for a missing one)
+            function buildsHasChampion(patch, champion, role, ds = buildsDatasetCache.get(patch)) {
                 const id = `${champion}|${role}`;
                 const has = !!(ds && ((ds.champions && ds.champions[id]) || (ds.skipped || []).includes(id)));
                 const live = bvBasePatch(patch) === currentPatchLabel();
@@ -8084,7 +8091,7 @@
                 const index = {}; // champion id -> { role: games } for every champion
                 for (const c of allChampions) index[c.id] = { TOP: 0, JUNGLE: 0, MIDDLE: 0, BOTTOM: 0, SUPPORT: 0 };
                 if (dataset) for (const [k, rec] of Object.entries(dataset.champions)) { const [c, r] = k.split('|'); if (index[c]) index[c][r] = rec.games || 0; }
-                return { want, used: want, missing: [], notes, dataset, index, period: tp, pooled, adaptive: adaptiveInfo };
+                return { want, used: want, missing: [], notes, dataset, index, period: tp, pooled, adaptive: adaptiveInfo, sets };
             }
             // "Patch 16.20", "Patches 16.19–16.20 (pooled)", "Adaptive · Patches 16.18–16.20 (pooled)"
             function bvPeriodLabel(ctx, st) {
@@ -8979,7 +8986,11 @@
                 const wait = buildsRateBlockedUntil - Date.now();
                 if (wait > 0) bvRateTimer = setTimeout(() => { bvRateTimer = null; if (buildsShown()) buildsPaint(); }, wait + 500);
             }
-            function bvFetchMissing(ctx, st) { return bvChampWant(ctx, st && st.champion).filter(p => !(bvIsPooled(p) && !buildsPremium) && !buildsHasChampion(p, st.champion, st.role)); }
+            function bvFetchMissing(ctx, st) {
+                const loaded = (ctx && ctx.sets) || [];
+                return bvChampWant(ctx, st && st.champion).filter(p => !(bvIsPooled(p) && !buildsPremium)
+                    && !buildsHasChampion(p, st.champion, st.role, buildsDatasetCache.get(p) || loaded.find(d => d && d.patch === p)));
+            }
             function bvFetchStatus(ctx, st) {
                 if (!canBuilds || !window.electronAPI.coachlessChampion) return ctx.dataset ? '' : '<div class="builds-note">No builds data for this champion.</div>';
                 const key = `${st.champion}|${st.role}`, name = `${bvEsc(bvChampName(st.champion))} ${BV_ROLE_LABELS[st.role] || st.role}`;
@@ -10346,6 +10357,7 @@
     <script src="patch-day.js"></script> <!-- patch day: what the new patch did to your champions (once per patch) -->
     <script src="onboarding.js"></script> <!-- first-run setup check (DD.onboarding; also in Settings and Ctrl+K) -->
     <script src="workflow.js"></script> <!-- back / forward, champion menu, game flow bar, game plan, send to client -->
+    <script src="update-banner.js"></script> <!-- automatic updates: "update ready" banner, exit-while-updating dialog (updater-main.js) -->
     <script src="notifications.js"></script> <!-- in-app toasts (and optional Windows notifications) for real events: DD.notify -->
     <!-- Mundo Dodgeball (3D): three.js is vendored under vendor/three and loaded as ES modules; the arena itself is only
          imported the first time the Dodgeball view opens -->
