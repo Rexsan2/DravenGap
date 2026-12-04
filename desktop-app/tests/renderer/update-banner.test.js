@@ -55,7 +55,8 @@ const base = { current: '1.2.0', version: '1.3.0', releaseUrl: 'https://github.c
         // ready: the banner
         h.send('update:state', { ...base, status: 'ready', percent: 100 });
         await h.waitFor(`document.getElementById('update-banner')`, 3000);
-        await h.sleep(400);   // let the slide-in animation finish before measuring
+        // (a hidden test window does not play animations: finish the slide-in before measuring)
+        await h.ev(`document.getElementById('update-banner').getAnimations().forEach(a => a.finish()); 1`);
         const b = await h.ev(`(() => { const b = document.getElementById('update-banner'), host = document.querySelector('.app-container'), r = b.getBoundingClientRect(), hr = host.getBoundingClientRect();
             const a = b.querySelector('a.ub-link'); return { text: b.textContent.replace(/\\s+/g, ' ').trim(), first: host.firstElementChild === b, href: a && a.href, target: a && a.target,
             top: Math.round(r.top), left: Math.round(r.left - hr.left), right: Math.round(hr.right - r.right), h: Math.round(r.height), docScroll: document.documentElement.scrollHeight <= innerHeight + 1 }; })()`);
