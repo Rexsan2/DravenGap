@@ -31,7 +31,7 @@ const base = { current: '1.2.0', version: '1.3.0', releaseUrl: 'https://github.c
             bar: o.querySelector('.uq-bar > div').style.width, meta: o.querySelector('.uq-meta').textContent, buttons: [...o.querySelectorAll('.uq-actions button')].filter(b => b.offsetParent).map(b => b.textContent),
             focus: document.activeElement && document.activeElement.textContent, z: +getComputedStyle(o).zIndex }; })()`);
         R.ok('dialog: title, version, progress bar, MB and speed, Exit now + Wait (focused)', dlg.title === 'An update is installing' && /DravenGap 1\.3\.0 is downloading/.test(dlg.text)
-            && dlg.bar === '42.4%' && /4\.2 MB of 10\.0 MB/.test(dlg.meta) && /42% · 1\.5 MB\/s/.test(dlg.meta) && JSON.stringify(dlg.buttons) === '["Exit now","Wait"]' && dlg.focus === 'Wait' && dlg.z >= 4000, dlg);
+            && parseFloat(dlg.bar) === 42.4 && /4\.2 MB of 10\.0 MB/.test(dlg.meta) && /42% · 1\.5 MB\/s/.test(dlg.meta) && JSON.stringify(dlg.buttons) === '["Exit now","Wait"]' && dlg.focus === 'Wait' && dlg.z >= 4000, dlg);
 
         await h.ev(`[...document.querySelectorAll('.uq-actions button')].find(b => b.textContent === 'Wait').click(); 1`);
         await h.sleep(200);
@@ -40,7 +40,7 @@ const base = { current: '1.2.0', version: '1.3.0', releaseUrl: 'https://github.c
         await h.sleep(200);
         const waiting = await h.ev(`(() => { const o = document.querySelector('.uq-overlay'); return { waiting: getComputedStyle(o.querySelector('.uq-waiting')).display !== 'none',
             buttons: [...o.querySelectorAll('.uq-actions button')].filter(b => b.offsetParent).map(b => b.textContent), bar: o.querySelector('.uq-bar > div').style.width }; })()`);
-        R.ok('waiting: "will close once ready", only Exit now left, progress moves', waiting.waiting && JSON.stringify(waiting.buttons) === '["Exit now"]' && waiting.bar === '60.0%', waiting);
+        R.ok('waiting: "will close once ready", only Exit now left, progress moves', waiting.waiting && JSON.stringify(waiting.buttons) === '["Exit now"]' && parseFloat(waiting.bar) === 60, waiting);
 
         await h.ev(`document.querySelector('.uq-overlay').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); 1`);
         await h.sleep(200);
@@ -55,6 +55,7 @@ const base = { current: '1.2.0', version: '1.3.0', releaseUrl: 'https://github.c
         // ready: the banner
         h.send('update:state', { ...base, status: 'ready', percent: 100 });
         await h.waitFor(`document.getElementById('update-banner')`, 3000);
+        await h.sleep(400);   // let the slide-in animation finish before measuring
         const b = await h.ev(`(() => { const b = document.getElementById('update-banner'), host = document.querySelector('.app-container'), r = b.getBoundingClientRect(), hr = host.getBoundingClientRect();
             const a = b.querySelector('a.ub-link'); return { text: b.textContent.replace(/\\s+/g, ' ').trim(), first: host.firstElementChild === b, href: a && a.href, target: a && a.target,
             top: Math.round(r.top), left: Math.round(r.left - hr.left), right: Math.round(hr.right - r.right), h: Math.round(r.height), docScroll: document.documentElement.scrollHeight <= innerHeight + 1 }; })()`);

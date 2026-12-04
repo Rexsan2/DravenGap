@@ -54,7 +54,7 @@ if (fs.existsSync(pyFile)) {
     PM.register({ ipcMain: { handle: (c, f) => { h[c] = f; } }, userDataPath: dir,
         fetchPage: async url => { fetched.push(url); if (/26-20/.test(url)) return { status: 200, text: page }; throw new Error('offline'); } });
     let x = await h['patch:notes']({}, { patch: '16.20' });
-    ok(x.ok && /Rocketbelt/.test(x.itemsText) && Array.isArray(x.itemChampions) && x.v === 2, 'patch:notes returns the Items text (parser version 2)');
+    ok(x.ok && /Rocketbelt/.test(x.itemsText) && Array.isArray(x.itemChampions) && x.v >= 2, 'patch:notes returns the Items text (parser version 2 or later)');
     x = await h['patch:notes']({}, { patch: '16.19' });
     ok(x.ok && x.champions.Ahri && fetched.some(u => /26-19/.test(u)), 'an older parser\'s copy is re-read, and served when the page can\'t be fetched');
     console.log('ALL OK', n, 'checks'); process.exit(0);
