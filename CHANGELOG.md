@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 (2026-12-05): ships with data
+
+- The installer now comes with saved data, so a new install has it offline from the first start: draft stats for every saved patch from 16.10 to 16.23 (Emerald+, and other ranks for 16.18, 16.19, 16.22 and 16.23), the 30-day data, and Coachless builds for 171 champion-roles. It is unpacked once on first start; data you already have is never replaced.
+- The first load of each shipped patch takes a little longer once (DravenGap builds its fast matchup index from it and keeps it).
+
 ## 1.3.0 (2026-12-04): automatic updates
 
 **From 1.2.0 or older:** download and install this version once by hand; from here on DravenGap updates itself.

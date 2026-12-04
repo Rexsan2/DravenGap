@@ -1072,7 +1072,7 @@
     <link rel="stylesheet" href="update-banner.css"> <!-- "update ready" banner, exit-while-updating dialog (update-banner.js) -->
     <script src="patch-notes.js"></script>
     <script src="background-settings.js" defer></script> <!-- tray / Start with Windows checkboxes (tray-main.js) --> <!-- buff / nerf / adjust marks from the patch notes (DDPatchNotes) -->
-    <script src="seed-import.js"></script> <!-- personal build: packed data -> IndexedDB on first start (DDSeed) -->
+    <script src="seed-import.js"></script> <!-- packed data (release or personal build) -> IndexedDB on first start (DDSeed) -->
     <script>
         // Density and UI scale from the last run, applied before the first paint (ui-states.js keeps them in sync with settings.json)
         try { var dgUi = JSON.parse(localStorage.getItem('dg-ui') || '{}');
@@ -5245,7 +5245,7 @@
                 try {
                     loadingOverlay.style.display = 'flex';
                     loadingMessage.textContent = 'Initializing...';
-                    // personal build: data packed in the exe goes into the local store first (once; seed-import.js)
+                    // data packed in the installer (public release or personal build) goes into the local store first (once per packed version; seed-import.js)
                     try {
                         await DDSeed.importOnce(name => (name === DS_DB_NAME ? dsOpen() : null),
                             (n, total) => { loadingMessage.textContent = `Unpacking saved data (${n} of ${total})...`; });

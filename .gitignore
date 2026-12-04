@@ -43,6 +43,8 @@ desktop-app/dist/DraftDiff Setup 4.5.1.exe
 
 # Personal builds: the built-in key and the packed data never go into git (tools/build-personal.js)
 /desktop-app/.personal/
+# Public installer data (npm run export:public): shipped in the release, too big for git
+/desktop-app/.public-seed/
 /desktop-app/dist/
 
 # Test runner timings (per machine)

@@ -4,8 +4,12 @@
 //   latest.yml                         version + sha512 + size: what installed copies check at start-up
 // Keep every release's .blockmap: an installed <v> downloads it to work out what changed.
 //
+// The installer ships the saved data of .public-seed/ (npm run export:public: every saved patch, 30-day data, Coachless builds;
+// never the key or this PC's own flags) as resources/seed, imported on first start by seed-import.js.
+//   npm run export:public          # (when the data should be refreshed) pack this PC's saved data into .public-seed/
 //   npm run release                # build, tag v<version>, push the tag, create (or update) the GitHub release
 //   npm run release -- --no-build  # reuse dist/ from the last build
+//   npm run release -- --no-data   # an installer without packed data
 // Needs: gh (signed in), a clean CHANGELOG section "## <version> ...", package.json "version" bumped.
 const fs = require('fs'), path = require('path'), os = require('os');
 const { spawnSync } = require('child_process');
@@ -26,9 +30,38 @@ const die = m => { console.error('release: ' + m); process.exit(1); };
 
 if (!pub.owner || !pub.repo) die('package.json build.publish has no GitHub owner/repo');
 
+// 0. the packed data: present, no key, only the shared stores (export-seed.js --public)
+const withData = !args.includes('--no-data');
+const SEED = path.join(APP, '.public-seed');
+const ALLOWED_STORES = ['archive', 'live', 'builds', 'matchups', 'kv'];   // not 'cols': rebuilt on first load (export-seed.js)
+function checkSeed(dir, label) {
+    const mf = path.join(dir, 'manifest.json');
+    if (!fs.existsSync(mf)) die(`${label}: no manifest.json (run npm run export:public, or release with --no-data)`);
+    if (fs.existsSync(path.join(dir, 'app-data.bin'))) die(`${label}: holds an app-data.bin (Riot key)`);
+    const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+    const dbs = Object.keys(m.dbs || {});
+    if (dbs.length !== 1 || dbs[0] !== 'draftdiff-datasets') die(`${label}: unexpected databases ${dbs.join(', ')}`);
+    const stores = m.dbs['draftdiff-datasets'].stores;
+    for (const st of Object.keys(stores)) if (!ALLOWED_STORES.includes(st)) die(`${label}: unexpected store ${st}`);
+    const kv = (stores.kv && stores.kv.records) || [];
+    if (kv.length > 1) die(`${label}: kv holds more than the metadata record (this PC's own flags?)`);
+    const count = Object.fromEntries(Object.entries(stores).map(([k, v]) => [k, v.records.length]));
+    return { createdAt: m.createdAt, count };
+}
+if (withData) {
+    const info = checkSeed(SEED, '.public-seed');
+    console.log(`Packed data from ${info.createdAt}: ${JSON.stringify(info.count)}`);
+}
+
 // 1. build (public: never the personal config)
 if (!args.includes('--no-build')) {
-    run(path.join(APP, 'node_modules', '.bin', 'electron-builder.cmd'), ['--win', 'nsis', '--publish', 'never'], { shell: true });
+    let cfgArgs = [];
+    if (withData) {
+        const cfgFile = path.join(os.tmpdir(), `dravengap-release-${v}.json`);
+        fs.writeFileSync(cfgFile, JSON.stringify({ ...pkg.build, extraResources: [{ from: SEED, to: 'seed' }] }, null, 1));
+        cfgArgs = ['--config', cfgFile];
+    }
+    run(path.join(APP, 'node_modules', '.bin', 'electron-builder.cmd'), ['--win', 'nsis', '--publish', 'never', ...cfgArgs], { shell: true });
 }
 
 // 2. check what is about to be published
@@ -41,6 +74,8 @@ if (!ymlText.includes(path.basename(exe))) die(`dist/latest.yml does not name ${
 const res = path.join(dist, 'win-unpacked', 'resources');
 if (fs.existsSync(path.join(res, 'app-data.bin'))) die('dist/win-unpacked carries app-data.bin (a personal build): never publish it');
 if (!fs.existsSync(path.join(res, 'app-update.yml'))) die('the build has no app-update.yml: installed copies could not update');
+if (withData) checkSeed(path.join(res, 'seed'), 'the data in the build');
+else if (fs.existsSync(path.join(res, 'seed'))) die('--no-data, but the build carries resources/seed');
 
 // 3. release notes: the CHANGELOG section of this version
 const changelog = fs.readFileSync(path.join(ROOT, 'CHANGELOG.md'), 'utf8').split(/\r?\n/);

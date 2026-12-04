@@ -1,4 +1,4 @@
-// First start of a personal build: copies the packed data (seed-main.js) into IndexedDB before the draft loads, so every
+// First start of a build with packed data (personal build, or a public release with .public-seed): copies the packed data (seed-main.js) into IndexedDB before the draft loads, so every
 // saved patch, the 30-day data and the downloaded builds are there offline from the first launch. Records the user already
 // has are kept (never overwritten); runs once per packed version (localStorage 'dg-seed-version').
 window.DDSeed = (function () {
