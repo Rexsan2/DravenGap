@@ -60,4 +60,28 @@ seed = 7; const base = lobby(true);
 const a = SC.ddScores(base, { dur: 1800, remake: false, sr: true });
 const b = SC.ddScores(base.map(p => ({ ...p, tur: p.obj })), { dur: 1800, remake: false, sr: true });
 ok(JSON.stringify(a.map(x => x.score)) === JSON.stringify(b.map(x => x.score)), 'turret damage does not change the score');
+// 2026-12-05: damage absorbed does not count for Bot
+ok(SC.W.BOTTOM[3] === 0 && Math.abs(SC.W.BOTTOM.reduce((t, x) => t + x, 0) - 1) < 1e-9, 'Bot: no weight on damage absorbed, weights sum to 1');
+
+// 2026-12-05: an off-meta lane opponent (a tank in Bot, no champion data) does not set the bar on damage / damage absorbed
+{
+    const f1 = new Array(9).fill(1);
+    const champ = {}, ids = {};
+    POS.forEach((pos, j) => { for (const t of [0, 1]) { const id = 100 + j * 2 + t; ids[`${t}${pos}`] = id; champ[`${id}|${pos}`] = { n: 200, f: f1.slice() }; } });
+    const SION = 14; delete champ[`${ids['1BOTTOM']}|BOTTOM`];
+    const model = { usable: true, K: [25, 60], champ, cls: {}, clsOf: {}, cal: null,
+        share: Object.fromEntries(POS.map(pos => [pos, [1, 1, TYPICAL[pos].dmg / 18400, TYPICAL[pos].taken / 22200, 1, 0, 0, 1, 0]])) };
+    seed = 4242;
+    const ps = lobby(true).map((p, i) => ({ ...p, champId: ids[`${i < 5 ? 0 : 1}${p.pos}`] }));
+    const zeri = ps.findIndex(p => p.team === 100 && p.pos === 'BOTTOM'), sion = ps.findIndex(p => p.team === 200 && p.pos === 'BOTTOM');
+    ps[sion] = { ...ps[sion], champId: SION, dmg: 6000, taken: 90000, mit: 120000 };
+    const opts = { dur: 1800, remake: false, sr: true, model };
+    const bz = SC.ddScoreBreakdown(ps, opts, zeri), bs = SC.ddScoreBreakdown(ps, opts, sion);
+    const part = (b, key) => b.parts.find(x => x.key === key);
+    ok(part(bz, 'dmg').alt === 'lobby' && part(bs, 'tank').alt === 'lobby', 'the pair is compared with the whole game on damage and absorbed');
+    ok(part(bz, 'tank').norm < 40000, 'the Bot carry is not expected to absorb what the tank absorbed: ' + Math.round(part(bz, 'tank').norm));
+    ok(part(bz, 'dmg').norm > 18000 && part(bz, 'dmg').norm < 40000, 'damage is compared with a typical Bot of the game, not (carry + tank) / 2: ' + Math.round(part(bz, 'dmg').norm));
+    ok(part(bz, 'kda').alt == null, 'KDA still compares with the lane');
+    ok(bz.vs === SION, 'the breakdown names the lane opponent');
+}
 console.log('math-profile-score: ' + n + ' checks');

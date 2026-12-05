@@ -1367,6 +1367,20 @@
                         </section>
 
                         <section class="settings-section">
+                            <h3>Discord bot</h3>
+                            <p class="settings-help">Sends your champion selects and finished games to your DravenGap bot (see discord-bot/README.md). It keeps a few messages in one channel up to date: live draft picks and bans, the post-match DD Scores with a roast, a build check and the squad leaderboard. Only your own games are sent. Your squad is everyone in Played With with at least 10 games together.</p>
+                            <label class="settings-check">
+                                <input type="checkbox" id="discord-on-toggle">
+                                <span class="settings-check-txt"><b>Send to Discord</b><span>Draft, post-match, build check and leaderboard</span></span>
+                            </label>
+                            <div class="settings-row"><label for="discord-url-input">Bot URL</label><input type="text" id="discord-url-input" placeholder="https://dravengap-bot.yourname.workers.dev" spellcheck="false" style="flex:1"></div>
+                            <div class="settings-row"><label for="discord-secret-input">Bot secret</label><input type="password" id="discord-secret-input" placeholder="the APP_SECRET you gave the bot" style="flex:1"></div>
+                            <div class="settings-row" title="Accounts that belong to one person (smurfs) are shown as one player. One person per line, names separated by commas; the first name is the one shown. Example: Miko, Miko Smurf, Miko Alt"><label for="discord-aliases-input">Same person</label><textarea id="discord-aliases-input" rows="3" placeholder="Shown name, smurf 1, smurf 2  (one person per line)" spellcheck="false" style="flex:1;resize:vertical"></textarea></div>
+                            <div class="settings-row"><button id="discord-test-btn">Save and test</button></div>
+                            <div id="discord-msg" class="settings-msg" aria-live="polite"></div>
+                        </section>
+
+                        <section class="settings-section">
                             <h3>Notifications &amp; System</h3>
                             <label class="settings-check" title="Small pop-ups in the app for real events: your profile updated after a game (with the LP change), new patch data downloaded, a Coachless download finished for the champion you opened, and champion select started. Nothing else shows during champion select.">
                                 <input type="checkbox" id="notify-toast-toggle" checked>
@@ -6606,6 +6620,39 @@
                     }) : null
                 };
             };
+            // Discord bot (discord-feed.js): the live champion select as plain data. null unless you are in champion select yourself.
+            // Top `n` picks for every open lane of your team (by Exp WR, the same filters as the list) and the top `n` bans.
+            window.DD.discordDraftData = async (n = 4) => {
+                if (!liveGameId || !liveMyRole) return null;
+                const tp = timePeriodSelect.value, rank = rankSelect.value;
+                const ds = await getDataset(tp, rank);
+                if (!ds) return null;
+                attachReferencePrior(ds, tp, rank);
+                const my = {};
+                for (const r of roles) my[r] = liveAssigned[r] || null;
+                if (liveMyLocked && liveMyPick) my[liveMyRole] = liveMyPick;
+                const enemy = getTeamForAPI('right');
+                const roleRate = (parseFloat(roleRateFilter.value) || 0) / 100, baseMin = (parseFloat(baseWrFilter.value) || 0) / 100;
+                const open = {};
+                for (const role of roles.filter(r => !my[r])) {
+                    const picks = getRecommendations(my, enemy, role, ds);
+                    if (role === liveMyRole) attachPersonal(picks, role);
+                    open[role] = picks
+                        .filter(p => (p.role_frequency || 0) >= roleRate && (p.base_win_rate_shrunk ?? p.base_win_rate ?? 0) >= baseMin && !unavailableChampions.has(p.champion) && Number.isFinite(p.exp_wr))
+                        .sort((a, b) => b.exp_wr - a.exp_wr).slice(0, n)
+                        .map(p => ({ champ: champDisplayName(p.champion), img: champImgUrl(p.champion), wr: p.exp_wr, d: p.exp_wr - refOfRow(p, ds, role).ref, why: pickReasons(p) }));
+                }
+                const pts = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
+                const bans = roles.some(r => !enemy[r]) ? banList(ds, my, enemy, n).map(a => {
+                    const b = a.best, lane = REC_ROLE_NAME[b.role];
+                    const why = b.vsYou >= 0.008 ? `strong vs your picks (${pts(b.vsYou)})` : b.withThem >= 0.008 ? `pairs with their picks (${pts(b.withThem)})`
+                        : `their ${lane}: ${(b.exp * 100).toFixed(1)}% WR, ${(b.pick * 100).toFixed(0)}% pick`;
+                    return { champ: champDisplayName(a.champion), img: champImgUrl(a.champion), role: b.role, value: a.value, why };
+                }) : [];
+                const names = t => roles.map(r => ({ role: r, champ: t[r] ? champDisplayName(t[r]) : null, img: t[r] ? champImgUrl(t[r]) : '' }));
+                return { gameId: liveGameId, myRole: liveMyRole, ally: names(my), enemy: names(enemy), banned: [...liveBans].map(c => ({ champ: champDisplayName(c), img: champImgUrl(c) })),
+                    open, bans, data: `${periodLabel(tp)} · ${RANKS[rank] || rank}` };
+            };
             // A row clicked in the mini window: show it in the draft with its "why" panel open
             window.DD.showPickInDraft = champion => {
                 window.DD.showView('draft');
@@ -7282,15 +7329,9 @@
             //    Exp WR of the other available champions in that lane (from the same getRecommendations call). Measuring from 50%
             //    gave average-strength popular champions a built-in 1.7-pt "threat" in Emerald+.
             let bansSeq = 0;
-            async function renderBans() {
-                const seq = ++bansSeq;
-                const dataset = await getDataset(timePeriodSelect.value, rankSelect.value);
-                if (seq !== bansSeq) return;
-                if (!dataset) { bansView.innerHTML = '<div class="bans-note">No data for this period / rank.</div>'; return; }
-                const mySide = recommendationTarget ? recommendationTarget.side : 'left';
-                const myTeam = getTeamForAPI(mySide), enemyTeam = getTeamForAPI(mySide === 'left' ? 'right' : 'left');
+            // Ban suggestions: for each champion, the expected wins the enemy gains per 100 games if it is left open (see renderBans)
+            function banList(dataset, myTeam, enemyTeam, limit = 20) {
                 const open = roles.filter(r => !enemyTeam[r]);
-                if (!open.length) { bansView.innerHTML = '<div class="bans-note">The enemy team is complete: nothing left to ban.</div>'; return; }
                 const agg = new Map();
                 // the adjusted pairings split by side (D11): vs your picks (their 'enemy' partners) and with their own picks
                 const sumRel = (r, rel) => (r.breakdown || []).filter(b => b.rel === rel).reduce((t, b) => t + (b.mean || 0), 0);
@@ -7309,7 +7350,18 @@
                         agg.set(r.champion, a);
                     }
                 }
-                const list = [...agg.values()].filter(a => a.value > 0).sort((a, b) => b.value - a.value).slice(0, 20);
+                return [...agg.values()].filter(a => a.value > 0).sort((a, b) => b.value - a.value).slice(0, limit);
+            }
+            async function renderBans() {
+                const seq = ++bansSeq;
+                const dataset = await getDataset(timePeriodSelect.value, rankSelect.value);
+                if (seq !== bansSeq) return;
+                if (!dataset) { bansView.innerHTML = '<div class="bans-note">No data for this period / rank.</div>'; return; }
+                const mySide = recommendationTarget ? recommendationTarget.side : 'left';
+                const myTeam = getTeamForAPI(mySide), enemyTeam = getTeamForAPI(mySide === 'left' ? 'right' : 'left');
+                const open = roles.filter(r => !enemyTeam[r]);
+                if (!open.length) { bansView.innerHTML = '<div class="bans-note">The enemy team is complete: nothing left to ban.</div>'; return; }
+                const list = banList(dataset, myTeam, enemyTeam, 20);
                 const ROLE_SHORT = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', SUPPORT: 'Support' };
                 const pts = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
                 const anyPicks = roles.some(r => myTeam[r]), theirPicks = roles.some(r => enemyTeam[r]);
@@ -8298,6 +8350,35 @@
                 return { saved: true, patches, missing, rec, games: rec.games, legendaries: scored(t.legendaries && t.legendaries.all, 'legendaries'), boots: scored(t.boots && t.boots.all, 'boots'), slots };
             }
             window.DD.buildsTables = buildsSavedFor;
+            window.DD.champImg = champImgUrl;   // Data Dragon square icon of a champion id (Discord bot cards)
+            // Discord bot Build Check (discord-feed.js): one game's final items and keystone against the saved tables for that champion
+            // and role. A choice is flagged when the best common alternative (3%+ pick rate) has a sample-adjusted WPA at least `gap`
+            // higher. Returns null when the tables are not saved; otherwise { flags: [{ kind, built, builtWpa, should, shouldWpa }] }.
+            window.DD.discordBuildCheck = async (champion, role, { items = [], keystone = null } = {}, gap = 0.02) => {
+                const s = await buildsSavedFor(champion, role);
+                if (!s.saved) return null;
+                const flags = [];
+                const mine = new Set(items.map(String));
+                let worst = null;
+                for (const kind of ['legendaries', 'boots']) {
+                    const table = s[kind] || [];
+                    const common = table.filter(r => (r.pickRate || 0) >= 0.03 && (r.buys || 0) >= 50);
+                    for (const r of table.filter(r => mine.has(String(r.id)) && (r.buys || 0) >= 50)) {
+                        const alt = common.filter(y => !mine.has(String(y.id))).sort((a, b) => b.adj - a.adj)[0];
+                        if (alt && alt.adj - r.adj >= gap && (!worst || alt.adj - r.adj > worst.alt.adj - worst.r.adj)) worst = { r, alt };
+                    }
+                }
+                if (worst) flags.push({ kind: 'ITEM', built: worst.r.name, builtImg: worst.r.img, builtWpa: worst.r.adj, should: worst.alt.name, shouldImg: worst.alt.img, shouldWpa: worst.alt.adj });
+                const ks = s.rec.runes && s.rec.runes.keystones;
+                if (keystone && ks && ks.length) {
+                    const best = bvPickKeystone(s.rec.runes), row = ks.find(r => Number(r.id) === Number(keystone));
+                    if (best && row && Number(best.id) !== Number(keystone)) {
+                        const a = bvAdj(row, 'keystones', ks), b = bvAdj(best, 'keystones', ks);
+                        if (b - a >= gap) flags.push({ kind: 'RUNES', built: bvRune(row.id).name, builtImg: bvRune(row.id).img, builtWpa: a, should: bvRune(best.id).name, shouldImg: bvRune(best.id).img, shouldWpa: b });
+                    }
+                }
+                return { flags };
+            };
             // Pure helpers, exposed for tests: patch span labels, day windows as patches, and the pooled-PP maths (D3)
             window.DD.patchLabels = { range: patchRangeLabel, missingIn: patchesMissingIn, missingNote: patchMissingNote, dayPatches: dayPeriodPatches };
             window.DD.adaptive = { patches: adaptivePatches, championStats: adaptiveChampionStats, changesLookup: adaptiveChangesLookup, poolCols: poolColsAdaptive, toCols: matchupsToCols, toMap: colsToMap, load: getDataset, MIN: ADAPTIVE_MIN };
@@ -10391,6 +10472,8 @@
     <script src="sidebar.js"></script> <!-- left navigation, saved game mode, in-game dot -->
     <script src="diagnostics-view.js"></script> <!-- Settings > Diagnostics -->
     <script src="mini-feed.js"></script> <!-- DD.mini: the compact always-on-top window -->
+    <script src="discord-cards.js"></script> <!-- DDCards: the Discord bot cards as HTML -->
+    <script src="discord-feed.js"></script> <!-- DD.discord: draft / post-match events for the Discord bot (discord-main.js) -->
     <script src="champion-hub.js"></script> <!-- one page per champion (view "champion") -->
     <script src="skills-view.js"></script> <!-- skill order line (DD.skillOrder) for Builds and the game plan -->
     <script src="build-coach.js"></script> <!-- your items vs the Coachless tables (Builds view, champion hub) -->

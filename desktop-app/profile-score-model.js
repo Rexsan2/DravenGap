@@ -76,6 +76,7 @@ function createScoreModel({ rootDir, compactMatch, setModel, onChange = () => {}
 
     function stale() {
         if (!model) return true;
+        if (model.scoreV !== S.SCORE_VERSION) return true;   // fitted under older scoring rules
         const n = countFiles();
         return Date.now() - model.built > REBUILD_AGE_MS || n > (model.files || 0) * (1 + REBUILD_GROWTH);
     }

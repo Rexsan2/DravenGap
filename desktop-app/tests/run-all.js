@@ -3,6 +3,7 @@
 //                          npm test -- profile (only files whose name contains "profile")
 //                          npm test -- --unit  /  --renderer
 //                          npm test -- --jobs=8  /  --serial  /  --verbose
+//                          npm test -- --no-gpu   (renderer windows without GPU acceleration: easier on graphics drivers)
 const fs = require('fs'), path = require('path'), os = require('os');
 const { spawn } = require('child_process');
 
@@ -23,7 +24,8 @@ function run(t) {
         const env = { ...process.env };
         if (t.kind === 'unit') env.ELECTRON_RUN_AS_NODE = '1'; else delete env.ELECTRON_RUN_AS_NODE;
         const t0 = Date.now();
-        const p = spawn(electron, [t.file], { env, cwd: ROOT, windowsHide: true });
+        const flags = t.kind === 'renderer' && args.includes('--no-gpu') ? ['--disable-gpu', '--disable-gpu-compositing'] : [];
+        const p = spawn(electron, [...flags, t.file], { env, cwd: ROOT, windowsHide: true });
         let out = '';
         p.stdout.on('data', d => { out += d; }); p.stderr.on('data', d => { out += d; });
         const limit = t.kind === 'unit' ? 120e3 : 240e3;

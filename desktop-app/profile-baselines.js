@@ -27,7 +27,7 @@ const POS = ['TOP', 'JUNGLE', 'MIDDLE', 'BOTTOM', 'UTILITY'];
 // skip: Set of puuids not to learn from. Also returns the scored samples (every lane player, skipped or not) for the calibration.
 function accumulate(matches, classes, score, skip) {
     const classOf = id => (classes && classes[id]) || null;
-    const acc = new Map(), perPlayer = new Map();
+    const acc = new Map(), perPlayer = new Map(), share = new Map();   // share: position -> { n, sum[9] } of value / lobby mean
     const add = (key, r) => { let a = acc.get(key); if (!a) acc.set(key, a = { n: 0, sum: new Array(9).fill(0) }); a.n++; r.forEach((x, k) => { a.sum[k] += Math.min(RATIO_CAP, Math.max(0, x)); }); };
     const samples = [];
     let games = 0, learned = 0, skipped = 0, capped = 0;
@@ -40,6 +40,8 @@ function accumulate(matches, classes, score, skip) {
             const pos = rp.players[i].role;
             if (!POS.includes(pos)) return;
             samples.push({ m, i, pos });
+            const lob = rp.players[i].lobby;
+            if (lob) { let s = share.get(pos); if (!s) share.set(pos, s = { n: 0, sum: new Array(9).fill(0) }); s.n++; lob.forEach((x, k) => { if (x != null) s.sum[k] += Math.min(RATIO_CAP * 2, Math.max(0, x)); }); }
             if (skip && p.puuid && skip.has(p.puuid)) { skipped++; return; }
             const pk = `${p.puuid || i + '@' + m.id}|${p.champId}|${pos}`, seen = perPlayer.get(pk) || 0;
             if (seen >= PER_PLAYER_CAP) { capped++; return; }
@@ -52,7 +54,7 @@ function accumulate(matches, classes, score, skip) {
             learned++;
         });
     }
-    return { acc, samples, games, learned, skipped, capped };
+    return { acc, samples, games, learned, skipped, capped, share };
 }
 // Players in `min`+ of the matches (the owner and the regular premades)
 function regularsOf(matches, min) {
@@ -89,6 +91,11 @@ function buildModel(matches, classes, score, opts = {}) {
         sources: { localGames: games, localLearned: local.learned, regulars: regulars.size, regularSamples: local.skipped, seedGames: seed ? seed.games : 0, seedLearned: seed ? seed.learned : 0 } };
     // the role level is the reference (factor 1): a role's own mean ratio is ~1 by construction (both players of the position)
     for (const pos of POS) model.role[pos] = { n: (acc.get(pos) || { n: 0 }).n, f: new Array(9).fill(1) };
+    // each position's usual share of the whole game (value / lobby mean), from every saved lane player: the fallback when a lane's
+    // two players can't be compared (profile-score.js PAIR_MAX). Only parts measured against the lane; others stay 0 (unused)
+    model.share = {};
+    for (const pos of POS) { const sh = local.share.get(pos); if (sh && sh.n >= 30) model.share[pos] = sh.sum.map(x => Math.round(x / sh.n * 1e4) / 1e4); }
+    model.scoreV = score.SCORE_VERSION;
     for (const [key, a] of acc) {
         const [first, pos] = key.split('|');
         if (!pos) continue;

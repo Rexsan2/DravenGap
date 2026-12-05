@@ -1093,7 +1093,10 @@
         const k1 = v => (v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : String(Math.round(v)));
         const fmt = (key, v) => key === 'kda' ? v.toFixed(2) : key === 'kp' ? Math.round(v * 100) + '%' : key === 'cs' || key === 'vis' ? v.toFixed(1) : key === 'surv' ? (Math.round(v * 10) / 10).toString() : k1(v);
         const you = x => x.key === 'kda' ? `${p.k}/${p.d}/${p.a} = ${fmt('kda', x.raw)}` : x.key === 'surv' ? `${p.d} death${p.d === 1 ? '' : 's'}` : x.key === 'cs' ? `${fmt('cs', x.raw)}/min` : x.key === 'vis' ? `${fmt('vis', x.raw)}/min` : fmt(x.key, x.raw);
+        const opp = b.vs != null ? champName(b.vs) : null;
         const vs = x => x.norm == null ? 'not counted without lanes'
+            : x.alt === 'lobby' ? `${fmt(x.key, x.norm)} expected from the whole game (the other ${role}${opp ? `, ${opp},` : ''} is too unusual to compare with)`
+            : x.alt === 'none' ? `not compared (the other ${role}${opp ? `, ${opp},` : ''} is too unusual to compare with)`
             : who ? (x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${who}` : `${fmt(x.key === 'surv' ? 'surv' : x.key, x.norm)} expected for ${who} in this game`)
             : x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${role}`
             : x.key === 'surv' ? `${fmt('surv', x.norm)} average in the game`
@@ -1122,7 +1125,7 @@
               <span>Win bonus: <b>${b.win ? '+' + b.win.toFixed(1) : '0'}</b></span>
               <span>= <b class="${scoreCls(b.score)}">${clamped.toFixed(1)}</b>${Math.abs(b.unrounded - clamped) > 0.06 ? ' <span class="pf-muted">(scores stop at 0 and 10)</span>' : ''}</span>
             </div>
-            <p class="pf-muted pf-ddx-note">Each part is this player's number divided by the comparison (1.00× = typical), weighted for the role. The score compares the weighted total with the other 9 players: ${role ? `the same position on both teams sets the level${fac ? ', adjusted for how this champion usually plays (a tank is not expected to out-damage a carry)' : ''}, and a role calibration keeps every position averaging the same and earning a fair share of MVP / ACE` : 'without lanes, the whole game sets each "typical"'}. "Typical" depends on how close the game was, so the same stats can score differently in another game.</p>
+            <p class="pf-muted pf-ddx-note">Each part is this player's number divided by the comparison (1.00× = typical), weighted for the role. The score compares the weighted total with the other 9 players: ${role ? `the same position on both teams sets the level${fac ? ', adjusted for how each of the two champions usually plays (a tank is not expected to out-damage a carry, and an off-meta opponent does not set the bar; one too unusual to compare with on damage is replaced by the whole game)' : ''}, and a role calibration keeps every position averaging the same and earning a fair share of MVP / ACE` : 'without lanes, the whole game sets each "typical"'}. "Typical" depends on how close the game was, so the same stats can score differently in another game.</p>
           </div>`;
     }
 

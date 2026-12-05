@@ -1,0 +1,21 @@
+name = "dravengap-bot"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = false
+
+# Create it once with:  npx wrangler kv namespace create STATE   then paste the id here.
+[[kv_namespaces]]
+binding = "STATE"
+id = "9c6c2dd9016b4527ab5d15afa57feb60"
+
+[vars]
+# The Discord channel the bot keeps its messages in (right-click the channel > Copy Channel ID).
+CHANNEL_ID = "1578882581460426862"
+# Discord Developer Portal > your app > General Information.
+DISCORD_APP_ID = "1578856731344379954"
+DISCORD_PUBLIC_KEY = "29796853d6131c39492375d6b81d83dbe2559a01fc64f5b6843e86b63d5bd0b3"
+
+# Secrets (not in this file):
+#   npx wrangler secret put DISCORD_BOT_TOKEN   (Bot tab > Reset Token)
+#   npx wrangler secret put APP_SECRET          (any long random string; paste the same one into DravenGap)

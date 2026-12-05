@@ -23,7 +23,7 @@ const W = {
     TOP:      [0.18, 0.10, 0.16, 0.12, 0.12, 0.08, 0.05, 0.12, 0.07],
     JUNGLE:   [0.18, 0.16, 0.14, 0.08, 0.10, 0.04, 0.08, 0.16, 0.06],
     MIDDLE:   [0.20, 0.12, 0.22, 0.04, 0.14, 0.08, 0.05, 0.08, 0.07],
-    BOTTOM:   [0.20, 0.10, 0.24, 0.03, 0.14, 0.10, 0.04, 0.09, 0.06],
+    BOTTOM:   [0.20, 0.10, 0.24, 0.00, 0.14, 0.10, 0.04, 0.09, 0.09],   // damage absorbed is not an ADC's job: its 3% went to deaths (2026-12-05)
     UTILITY:  [0.18, 0.20, 0.06, 0.12, 0.04, 0.00, 0.24, 0.06, 0.10],
     ANY:      [0.24, 0.14, 0.24, 0.10, 0.12, 0.00, 0.00, 0.08, 0.08] // ARAM and other modes without lanes
 };
@@ -37,6 +37,18 @@ const VIS_EXP = { TOP: 0.7, JUNGLE: 1.0, MIDDLE: 0.8, BOTTOM: 0.8, UTILITY: 2.2 
 // 297 EUW Master+ ranked games so every position averages 5.4 and holds about 20% of the MVP/ACE badges (maths audit P1).
 const ROLE_CAL = { TOP: [-0.014, 0.685], JUNGLE: [-0.012, 1.117], MIDDLE: [0, 1], BOTTOM: [0.011, 0.968], UTILITY: [-0.086, 1.43] };   // [offset, scale]; MIDDLE is the anchor
 const BASE = 5.4, SPREAD = 2.3, WIN_BONUS = 0.07;
+// Version of the scoring rules: a saved champion model fitted under other rules is rebuilt (profile-score-model.js)
+const SCORE_VERSION = 2;
+// The lane comparison (2026-12-05). With a champion model, each of the two players of a position is first divided by their OWN
+// champion's factor, so the norm is "what a typical player of the position did in this game": an off-meta opponent (a Sion Bot
+// absorbing 250k) no longer sets the bar for a Zeri. When one of the two has no champion-level data (fewer than K_CHAMP games of
+// that champion in that position) and the two, adjusted, are more than PAIR_MAX apart, the pair is not trusted for that part: both
+// are compared with the whole game instead (the lobby's level, the position's usual share of it, and their champion factor).
+const PAIR_MAX = 3;
+const LOBBY_PARTS = [0, 1, 2, 3, 4, 7];   // kda, kp, dmg, tank, gold, obj: the parts measured against the lane
+// the parts a champion's kind decides most (a tank absorbs, a carry deals the damage): only these can be "too unusual
+// to compare with". KDA, kill participation, gold and objective damage gaps of 3x are ordinary (stomps, supports) and always use the lane
+const PAIR_PARTS = [2, 3];
 // Summoner's Rift queues: role weights and the CS / vision expectations apply only there (profile-compact.js uses this list too)
 const SR_QUEUES = [400, 420, 430, 440, 480, 490, 700, 1400];
 const ORD = ['', '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
@@ -71,9 +83,46 @@ function compute(players, opts) {
     const rawDmg = players.map(p => p.dmg || 0), rawTank = players.map(p => (p.taken || 0) + (p.mit || 0));
     const rawGold = players.map(p => p.gold || 0), rawObj = players.map(p => p.obj || 0);
     const kda = rel(rawKda), kp = rel(rawKp), dmg = rel(rawDmg), tank = rel(rawTank), gold = rel(rawGold), obj = rel(rawObj);
+    const rawBy = [rawKda, rawKp, rawDmg, rawTank, rawGold, null, null, rawObj, null];
+    // each player's value / the whole lobby's mean (what profile-baselines.js learns a position's usual share of the game from)
+    const lobbyRel = rawBy.map(vals => { if (!vals) return null; const a = mean(vals); return vals.map(v => (a > 0 ? v / a : 1)); });
     const meanD = mean(players.map(p => p.d || 0));
     // champion-aware (profile-baselines.js): each ratio is divided by what this champion normally does in this position
     const model = opts.model && opts.model.usable ? opts.model : null;
+    // the lane norms with every player's own champion taken out (see PAIR_MAX): laneNorm[k][i] = the position's typical value in this
+    // game (before player i's own factor), alt[k][i] = null | 'lobby' (compared with the whole game) | 'none' (not compared)
+    const facs = players.map((p, i) => (model && lanes && W[p.pos] ? factorFor(model, p.champId, p.pos) : null));
+    const laneNorm = [], alt = [], vsOf = new Array(10).fill(null);
+    if (model && lanes) {
+        const fk = (i, k) => (facs[i] && facs[i].f[k] > 0 ? facs[i].f[k] : 1);
+        const share = (i, k) => { const sh = model.share && model.share[players[i].pos]; return sh && sh[k] > 0 ? sh[k] : null; };
+        for (const k of LOBBY_PARTS) {
+            const vals = rawBy[k], adj = vals.map((v, i) => v / fk(i, k));
+            const norm = new Array(10).fill(null), how = new Array(10).fill(null), bad = new Array(10).fill(false);
+            const groups = {};
+            groupOf.forEach((g, i) => { (groups[g] = groups[g] || []).push(i); });
+            for (const g in groups) {
+                const ix = groups[g];
+                if (!g || ix.length !== 2) { ix.forEach(i => { norm[i] = null; }); continue; }
+                const [a, b] = ix;
+                vsOf[a] = players[b].champId; vsOf[b] = players[a].champId;
+                const thin = !(facs[a] && facs[a].level === 'champion') || !(facs[b] && facs[b].level === 'champion');
+                const lo = Math.min(adj[a], adj[b]), hi = Math.max(adj[a], adj[b]);
+                if (PAIR_PARTS.includes(k) && thin && hi > 0 && (lo <= 0 ? true : hi / lo > PAIR_MAX)) { bad[a] = bad[b] = true; continue; }
+                norm[a] = norm[b] = (adj[a] + adj[b]) / 2;
+            }
+            // the whole game's level, from every trusted player: value / (their champion factor × their position's usual share)
+            const lv = [];
+            players.forEach((p, i) => { const sh = share(i, k); if (!bad[i] && sh) lv.push(adj[i] / sh); });
+            const L = lv.length >= 6 ? mean(lv) : null;
+            players.forEach((p, i) => {
+                if (!bad[i]) return;
+                const sh = share(i, k);
+                if (L != null && sh && L > 0) { norm[i] = L * sh; how[i] = 'lobby'; } else { norm[i] = vals[i] / fk(i, k); how[i] = 'none'; }
+            });
+            laneNorm[k] = norm; alt[k] = how;
+        }
+    }
     const out = players.map((p, i) => {
         const role = lanes && W[p.pos] ? p.pos : 'ANY', w = W[role];
         const csMin = (p.cs || 0) / mins, visMin = (p.vis || 0) / mins;
@@ -81,13 +130,18 @@ function compute(players, opts) {
         // the ratio of each part to its comparison (uncapped): what the champion factors are learned from
         const ratios = [kda.rel[i], kp.rel[i], dmg.rel[i], tank.rel[i], gold.rel[i],
             role === 'ANY' ? 0 : csMin / CS_EXP[role], role === 'ANY' ? 0 : visMin / VIS_EXP[role], obj.rel[i], meanD > 0 ? (p.d || 0) / meanD : 1];
-        const fac = model && role !== 'ANY' ? factorFor(model, p.champId, role) : null;
+        const fac = model && role !== 'ANY' ? facs[i] || factorFor(model, p.champId, role) : null;
         const f = fac ? fac.f : ONES;
-        const adj = ratios.map((x, k) => (f[k] > 0 ? x / f[k] : x));
         // what the player is compared with: the position / game / role expectation, times the champion's factor
         const base = [kda.norm[i], kp.norm[i], dmg.norm[i], tank.norm[i], gold.norm[i],
             role === 'ANY' ? null : CS_EXP[role], role === 'ANY' ? null : VIS_EXP[role], obj.norm[i], meanD];
+        const altI = new Array(9).fill(null);
+        for (const k of LOBBY_PARTS) if (laneNorm[k] && laneNorm[k][i] != null) { base[k] = laneNorm[k][i]; altI[k] = alt[k][i]; }
         const norm = base.map((v, k) => (v == null ? null : v * f[k]));
+        const adj = ratios.map((x, k) => {
+            if (LOBBY_PARTS.includes(k) && laneNorm[k] && laneNorm[k][i] != null) return norm[k] > 0 ? raw[k] / norm[k] : 1;
+            return f[k] > 0 ? x / f[k] : x;
+        });
         const parts = [
             Math.min(2.5, adj[0]), Math.min(2.5, adj[1]), Math.min(2.5, adj[2]), Math.min(2.5, adj[3]), Math.min(2.5, adj[4]),
             role === 'ANY' ? 0 : Math.min(1.6, adj[5]),
@@ -99,7 +153,7 @@ function compute(players, opts) {
         for (let k = 0; k < 9; k++) sum += w[k] * parts[k];
         const rc = role === 'ANY' ? null : (model && model.cal && model.cal[role]) || (model && model.cal === null ? [0, 1] : ROLE_CAL[role]);
         const cal = rc ? 1 + rc[0] + rc[1] * (sum - 1) : sum;
-        return { role, raw, ratios, norm, parts, weights: w, sum, cal, calUsed: rc, fac, R: cal + (p.win ? WIN_BONUS : 0) };
+        return { role, raw, ratios, lobby: lobbyRel.map(r => (r ? r[i] : null)), norm, alt: altI, vs: vsOf[i], parts, weights: w, sum, cal, calUsed: rc, fac, R: cal + (p.win ? WIN_BONUS : 0) };
     });
     const R = out.map(o => o.R);
     const m = mean(R), sd = Math.sqrt(mean(R.map(x => (x - m) ** 2))) || 1;
@@ -122,7 +176,7 @@ function factorFor(model, champId, pos) {
 // For profile-baselines.js: per player the role and the nine uncapped ratios (no champion factors), and the weighted sum with them.
 function rawParts(players, opts) {
     const c = compute(players, Object.assign({}, opts, { model: null }));
-    return c && { lanes: c.lanes, players: c.players.map(o => ({ role: o.role, ratios: o.ratios })) };
+    return c && { lanes: c.lanes, players: c.players.map(o => ({ role: o.role, ratios: o.ratios, lobby: o.lobby })) };
 }
 function weightedSum(players, opts, i) {
     const c = compute(players, opts);
@@ -163,7 +217,7 @@ function ddScoreBreakdown(players, opts, i) {
     const [off, scale] = o.calUsed || [0, 1];
     const per = SPREAD / c.sd;
     const parts = PARTS.map((key, k) => ({
-        key, raw: o.raw[k], norm: o.norm[k], part: o.parts[k], capped: o.parts[k] >= CAPS[k] - 1e-9 && key !== 'surv',
+        key, raw: o.raw[k], norm: o.norm[k], alt: o.alt[k], part: o.parts[k], capped: o.parts[k] >= CAPS[k] - 1e-9 && key !== 'surv',
         weight: o.weights[k], effect: per * scale * o.weights[k] * (o.parts[k] - 1)
     }));
     const typical = BASE + per * (1 + off - c.mean);
@@ -171,11 +225,11 @@ function ddScoreBreakdown(players, opts, i) {
     return {
         role: o.role, lanes: c.lanes, parts, typical, win, unrounded: typical + parts.reduce((t, x) => t + x.effect, 0) + win,
         score: s.score, rank: s.rank, badge: s.badge, gameMean: c.mean, gameSd: c.sd, R: o.R, sum: o.sum, cal: o.cal, scale, off,
-        dur: opts.dur, fac: o.fac   // fac: champion factors used ({ level, n, cls, nCls }), null without a model
+        dur: opts.dur, vs: o.vs, fac: o.fac   // fac: champion factors used ({ level, n, cls, nCls }), null without a model
     };
 }
 
-const api = { ddScores, ddScoreBreakdown, factorFor, rawParts, weightedSum, ROLE_CAL, W, PARTS, CS_EXP, VIS_EXP, BASE, SPREAD, WIN_BONUS, SR_QUEUES };
+const api = { SCORE_VERSION, PAIR_MAX, ddScores, ddScoreBreakdown, factorFor, rawParts, weightedSum, ROLE_CAL, W, PARTS, CS_EXP, VIS_EXP, BASE, SPREAD, WIN_BONUS, SR_QUEUES };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 if (typeof window !== 'undefined') window.DDScoreMath = api;
 })();

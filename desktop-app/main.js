@@ -466,6 +466,7 @@ require('./patchnotes-main').register(featureDeps); // buff / nerf / adjust mark
 require('./seed-main').register(featureDeps);    // personal build: data packed in the exe, imported on first start (seed:*)
 require('./lcu-apply').register(featureDeps);    // 'Apply to client': rune pages, summoner spells, item sets (lcu:*)
 require('./replay-main').register(featureDeps);  // replay review: download / open a replay, jump to a death (lcu:replay-*)
+require('./discord-main').register(featureDeps); // Discord bot: draft / post-match / leaderboard events to the bot server (discord:*)
 let mainWindowRef = null;
 const miniWindow = require('./mini-main').register({ // the compact always-on-top champ-select window (mini:*)
     ipcMain, BrowserWindow, screen: () => require('electron').screen, appDir: __dirname, userDataPath,

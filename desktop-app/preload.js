@@ -1,7 +1,7 @@
 // desktop-app/preload.js
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
-const FEATURE_CHANNEL = /^(profile|aram|arena|build|lcu|diag|mini|seed|patch|update):[a-z0-9-]+$/;
+const FEATURE_CHANNEL = /^(profile|aram|arena|build|lcu|diag|mini|seed|patch|update|discord):[a-z0-9-]+$/;
 
 contextBridge.exposeInMainWorld('electronAPI', {
   // Favorites
