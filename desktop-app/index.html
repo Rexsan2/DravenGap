@@ -450,6 +450,7 @@
             white-space: nowrap;
         }
         .rec-target-pill:empty { display: none; }
+        .rec-role-tag { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.66rem; font-weight: 600; line-height: 1.5; vertical-align: middle; color: var(--text-secondary); border: 1px solid var(--border-color); }
         .tab-content { padding-top: 10px; flex-grow: 1; display: flex; flex-direction: column; min-height: 0; }
 
         /* Recommendations: compact single-row toolbar + Filters popover */
@@ -1095,7 +1096,7 @@
             <ol>
                 <li>Pick your <strong>Rank</strong> and <strong>Time Period</strong> at the top right (Emerald+ and Current Patch is a good start).</li>
                 <li>Open champion select: <strong>Live Tracking</strong> is on by default and fills the draft in from the League client. Use <strong>Stop Live Tracking</strong> to fill it by hand.</li>
-                <li>Press <strong>SUGGEST</strong> under a slot (or the keys <b>1</b>–<b>5</b>): the <strong>Recommendations</strong> tab ranks the best champions for that role. Start at the top.</li>
+                <li>The <strong>Recommendations</strong> tab ranks the best champions for every open role of your team at once (each row shows its role). Press <strong>SUGGEST</strong> under a slot (or the keys <b>1</b>–<b>5</b>) to narrow it to that slot; press it again to go back to all roles. Start at the top.</li>
                 <li>By hand: click an empty slot, then a champion in the grid (or the champion first, then the slot).</li>
             </ol>
 
@@ -1129,7 +1130,7 @@
                     </li>
                     <li>On a row: <strong>why</strong> opens the breakdown (champion strength, every pairing with how much of it is kept, the draft effect, blind-pick risk, you) and a link to the champion's page. <strong>⚔</strong> opens its builds against your lane opponent. <strong>⚠</strong> means a common counter costs 3+ points while your lane opponent is still unknown.</li>
                     <li><strong>Details</strong> adds Rank, the raw Total Δ with its Lane / Ally / Enemy split, and Role Freq. Click any header to sort.</li>
-                    <li><strong>Filters</strong>: Min Base WR %, Min Role Freq %, Min Games and the search box. The search is for finding one champion: it clears itself when you pick from the list or choose another slot, and if it hides every row the list says so (with <strong>Clear search</strong>). No slot chosen yet (no client, or after a reset)? The list says to press SUGGEST under a slot. <strong>Favorites</strong> shows only starred champions (right-click a champion in the grid). <strong>My pool</strong> keeps only champions you play (3+ games in your history or 20,000+ mastery). <strong>Hovers</strong> counts champions teammates are only hovering.</li>
+                    <li><strong>Filters</strong>: Min Base WR %, Min Role Freq %, Min Games and the search box. The search is for finding one champion: it clears itself when you pick from the list or choose another slot, and if it hides every row the list says so (with <strong>Clear search</strong>). No slot chosen (the default, and after a reset)? The list covers every open role of your team; SUGGEST under a slot narrows it, SUGGEST again widens it back. <strong>Favorites</strong> shows only starred champions (right-click a champion in the grid). <strong>My pool</strong> keeps only champions you play (3+ games in your history or 20,000+ mastery). <strong>Hovers</strong> counts champions teammates are only hovering.</li>
                     <li><strong>Borrow strength from broader data</strong> (on by default): matchups with few games lean on a bigger dataset instead of on zero.</li>
                     <li>In champion select both teams are shown <strong>in pick order</strong> (#1 picks first; you are outlined in yellow). Each slot's tag is the lane the model uses: on your team that is the lane of the player who picked the champion, on the enemy team it is a guess from how often each champion is played in each role. Move a pick to correct it.</li>
                     <li><strong>Moving picks</strong>: click a filled slot, then another slot of the same team, to swap them. A swap <strong>locks</strong> both slots (🔒) so Live Tracking keeps your order instead of guessing roles again; click the 🔒 to hand a slot back to the automatic guess. A new game clears the locks.</li>
@@ -1555,7 +1556,7 @@
                             <button id="duo-tab-btn" class="tab-btn" title="Playing with a duo: the best champion pairs for your two lanes, and how you two do together">Duo</button>
                             <button id="builds-tab-btn" class="tab-btn" title="Items, runes and summoner spells with Coachless WPA (Emerald+)">Builds</button>
                         </div>
-                        <span id="rec-target-pill" class="rec-target-pill"></span>
+                        <span id="rec-target-pill" class="rec-target-pill">All open roles</span>
                     </div>
                     <div id="recommendations-view" class="tab-content">
                         <div class="recommendation-controls-wrapper">
@@ -2128,21 +2129,22 @@
             let pBestCache = { sig: null, map: null };
             let lastPBestCandidates = [];
             function applyPBest(allPicks, candidatePicks, unavailable) {
+                const kOf = p => p.rec_key || p.champion;   // (all roles: one champion can be in two lanes)
                 const avail = candidatePicks
                     .filter(p => !unavailable.has(p.champion) && p.exp_wr_logit_sd != null)
-                    .sort((a, b) => (a.champion < b.champion ? -1 : a.champion > b.champion ? 1 : 0));
-                const sig = avail.map(p => `${p.champion}:${p.exp_wr_logit.toFixed(5)}:${p.exp_wr_logit_sd.toFixed(5)}`).join('|');
+                    .sort((a, b) => (kOf(a) < kOf(b) ? -1 : kOf(a) > kOf(b) ? 1 : 0));
+                const sig = avail.map(p => `${kOf(p)}:${p.exp_wr_logit.toFixed(5)}:${p.exp_wr_logit_sd.toFixed(5)}`).join('|');
                 if (pBestCache.sig !== sig) {
                     const probs = monteCarloPBest(avail.map(p => p.exp_wr_logit), avail.map(p => p.exp_wr_logit_sd));
                     const map = new Map();
-                    avail.forEach((p, i) => map.set(p.champion, probs[i]));
+                    avail.forEach((p, i) => map.set(kOf(p), probs[i]));
                     pBestCache = { sig, map };
                 }
                 let top = 0, contenders = 0;
                 for (const v of pBestCache.map.values()) { if (v > top) top = v; if (v >= PBEST_TIE_MIN) contenders++; }
                 const tieOn = top < PBEST_TIE_TOP_MAX && contenders >= 2;
                 for (const p of allPicks) {
-                    const v = pBestCache.map.get(p.champion);
+                    const v = pBestCache.map.get(kOf(p));
                     p.p_best = v === undefined ? null : v;
                     p.pbest_n = pBestCache.map.size;
                     p.pbest_tie = tieOn && v !== undefined && v >= PBEST_TIE_MIN;
@@ -4925,7 +4927,7 @@
                 attachReferencePrior(target, timePeriod, rank);
                 if (target.ref_prior) describeReferenceStatus(target);
                 else setRefStatus('No reference prior (too little overlap)');
-                if (recommendationTarget) await updateRecommendations();
+                await updateRecommendations();
                 if (activeTab === 'analysis' || activeTab === 'bans') await updateAnalysisView();   // their Exp WR uses the same prior: redraw too
             }
 
@@ -5308,6 +5310,8 @@
                     // freshness check below (a patch/rank that was never saved still downloads first, as before)
                     serveStaleOnce = !offlineMode;
                     try { await getDataset(timePeriodSelect.value, rankSelect.value); } finally { serveStaleOnce = false; }
+                    recReady = true;
+                    updateRecommendations();   // the default list: every open role of your team
                     updateDataInfo();
                     const startedStale = [...dataCache.keys()].some(k => datasetIsStale(dataCache.get(k), k));
                     if (!startedStale) kickReferenceLoad(); // background: reference data for the prior (does not block the first render)
@@ -5483,15 +5487,27 @@
                 return team;
             }
 
+            // All roles (no slot chosen, the default): every open slot of your team (left) is recommended for at once, each row tagged
+            // with its role. SUGGEST under a slot narrows the list to that slot; SUGGEST on the same slot again goes back to all roles.
+            // The roles: your team's slots with no locked pick (a hovered slot is still open); with all five picked, all five.
+            function allRolesOpen() {
+                const open = roles.filter(r => { const s = document.querySelector(`[data-side='left'][data-role='${r}']`); return s && !s.dataset.champion; });
+                return open.length ? open : roles.slice();
+            }
+            // the slot a recommendation row is for: the chosen slot, or (all roles) your team's slot of the row's role
+            function rowTarget(pick) {
+                return recommendationTarget || { side: 'left', role: (pick && pick.rec_role) || null };
+            }
+            function rowRole(pick) { return rowTarget(pick).role; }
+            const REC_ROLE_NAME = { TOP: 'Top', JUNGLE: 'Jungle', MIDDLE: 'Mid', BOTTOM: 'Bot', SUPPORT: 'Support' };
+            // a row's identity: the champion, plus its role in the all-roles list (one champion can be suggested for two lanes)
+            function recKey(champ, role) { return recommendationTarget ? champ : `${champ}|${role || ''}`; }
+
+            let recReady = false;   // set once the first dataset has loaded at startup (a reset during start-up must not fetch on its own)
             async function updateRecommendations() {
-                if (!recommendationTarget) {
-                    // no slot chosen (the client picks your own slot during champion select; without it, nothing is chosen yet)
-                    recommendationList.innerHTML = `<li class="rec-hint">Press SUGGEST under a slot (either team, or keys 1–5) to see the best champions for it. Champions already on the board are counted.</li>`;
-                    return;
-                }
-                
+                if (!recReady) return;
                 recommendationList.innerHTML = '<li>Calculating...</li>';
-                
+
                 const dataset = await getDataset(timePeriodSelect.value, rankSelect.value);
                 if (!dataset) {
                     recommendationList.innerHTML = `<li>No data available for ${periodLabel(timePeriodSelect.value)} · ${RANKS[rankSelect.value] || rankSelect.value}</li>`;
@@ -5499,6 +5515,23 @@
                 }
                 attachReferencePrior(dataset, timePeriodSelect.value, rankSelect.value);
                 kickReferenceLoad();
+
+                if (!recommendationTarget) {
+                    const myTeam = getTeamForAPI('left'), enemyTeam = getTeamForAPI('right');
+                    try {
+                        const all = [];
+                        for (const role of allRolesOpen()) {
+                            for (const p of getRecommendations(myTeam, enemyTeam, role, dataset)) {
+                                p.rec_role = role; p.rec_key = `${p.champion}|${role}`;
+                                all.push(p);
+                            }
+                        }
+                        if (recommendationTarget) return;   // a slot was chosen meanwhile: its own list is on the way
+                        lastRecommendations = all;
+                        displayFilteredRecommendations();
+                    } catch (error) { console.error("Failed to get recommendations:", error); recommendationList.innerHTML = `<li>${error.message}</li>`; }
+                    return;
+                }
 
                 const myTeamPanelSide = recommendationTarget.side;
                 const enemyTeamPanelSide = myTeamPanelSide === 'left' ? 'right' : 'left';
@@ -5825,9 +5858,10 @@
 
             function showPersonalCellTooltip(li) {
                 const name = li.dataset.championName, shown = bvEsc(champDisplayName(name));
-                const pk = lastRecommendations.find(p => p.champion === name);
-                const head = pk && pk.for_you != null && recommendationTarget && recommendationTarget.side === 'left' ? `<p><b>For you: ${(pk.for_you * 100).toFixed(1)}%</b> ± ${((pk.for_you_sd || 0) * 100).toFixed(1)} = Exp WR ${(pk.exp_wr * 100).toFixed(1)}%${pk.personal.games ? ` ${fmtPersonalPct(pk.personal.offset)} your record` : ''}${Math.abs(pk.personal.penalty) >= 0.0005 ? ` ${fmtPersonalPct(pk.personal.penalty)} unfamiliar (estimate: you have ${pk.personal.games ? pk.personal.games + ' game' + (pk.personal.games === 1 ? '' : 's') : 'no games'} on it)` : ''}</p>` : '';
-                const offs = getPersonalOffsets(currentDatasetSync(), recommendationTarget ? recommendationTarget.role : null);
+                const liRole = li.dataset.role || null;
+                const pk = lastRecommendations.find(p => p.champion === name && (!liRole || rowRole(p) === liRole));
+                const head = pk && pk.for_you != null && rowTarget(pk).side === 'left' ? `<p><b>For you: ${(pk.for_you * 100).toFixed(1)}%</b> ± ${((pk.for_you_sd || 0) * 100).toFixed(1)} = Exp WR ${(pk.exp_wr * 100).toFixed(1)}%${pk.personal.games ? ` ${fmtPersonalPct(pk.personal.offset)} your record` : ''}${Math.abs(pk.personal.penalty) >= 0.0005 ? ` ${fmtPersonalPct(pk.personal.penalty)} unfamiliar (estimate: you have ${pk.personal.games ? pk.personal.games + ' game' + (pk.personal.games === 1 ? '' : 's') : 'no games'} on it)` : ''}</p>` : '';
+                const offs = getPersonalOffsets(currentDatasetSync(), liRole || (recommendationTarget ? recommendationTarget.role : null));
                 const info = offs?.get(name);
                 // which games the record uses (P3): date range, ranked only or all queues, how many were scored with their own patch
                 const meta = offs && offs.meta;
@@ -5921,7 +5955,7 @@
             }
             // --- Why this pick: the row's Exp WR taken apart (base strength + every pairing, adjusted, + blind-pick risk) ---
             const whyOpen = new Set();   // "ROLE|Champion" rows whose panel is open (kept across re-renders)
-            const whyKey = champ => `${recommendationTarget ? recommendationTarget.side + '|' + recommendationTarget.role : ''}|${champ}`;
+            const whyKey = (champ, role) => { const t = recommendationTarget || { side: 'left', role }; return `${t.side}|${t.role || ''}|${champ}`; };
             const WHY_CLASS = { lane: 'head-to-head', jungle: 'vs jungle', enemy: 'other lane', duo: 'duo partner', ally: 'teammate' };
             function champImgUrl(id) {
                 const c = allChampions.find(x => x.id === id);
@@ -5929,6 +5963,7 @@
             }
             function champDisplayName(id) { const c = allChampions.find(x => x.id === id); return c ? c.name : id; }
             function buildWhyPanel(pick, trend) {
+                const tgt = rowTarget(pick);
                 const pts = x => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}`;
                 const pct = x => `${(x * 100).toFixed(1)}%`;
                 const esc = bvEsc;
@@ -5961,21 +5996,21 @@
                 html += `<div class="why-line why-total"><span class="why-who"><b>Exp WR</b> <span class="why-cls">against an average line-up</span></span><span class="why-val ${window.DD.ppClass(pick.p_above_avg)}">${pct(pick.exp_wr)}</span><span class="why-raw">chance above the ${pct(ref)} average: ${window.DD.fmtPP(pick.p_above_avg)} · the other picks' own strength is in the draft verdict</span></div>`;
                 // D6: the actual chance to win with this pick, from the draft verdict (Exp WR leaves out the other picks' strength)
                 const vds = currentDatasetSync();
-                if (vds && recommendationTarget) {
+                if (vds && tgt.role) {
                     const left = getTeamForAPI('left'), right = getTeamForAPI('right');
-                    (recommendationTarget.side === 'left' ? left : right)[recommendationTarget.role] = pick.champion;
+                    (tgt.side === 'left' ? left : right)[tgt.role] = pick.champion;
                     const vv = getDraftVerdict(left, right, vds);
                     if (vv && vv.left_wr != null) {
-                        const mine = recommendationTarget.side === 'left' ? vv.left_wr : 1 - vv.left_wr;
-                        html += `<div class="why-line"><span class="why-who">Draft verdict if picked <span class="why-cls">${vv.n.left}v${vv.n.right}, every placed champion's strength</span></span><span class="why-val ${mine >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(mine)}</span><span class="why-raw">for ${recommendationTarget.side === 'left' ? 'the left' : 'the right'} team ± ${(vv.left_wr_sd * 100).toFixed(1)}</span></div>`;
+                        const mine = tgt.side === 'left' ? vv.left_wr : 1 - vv.left_wr;
+                        html += `<div class="why-line"><span class="why-who">Draft verdict if picked <span class="why-cls">${vv.n.left}v${vv.n.right}, every placed champion's strength</span></span><span class="why-val ${mine >= 0.5 ? 'delta-pos' : 'delta-neg'}">${pct(mine)}</span><span class="why-raw">for ${tgt.side === 'left' ? 'the left' : 'the right'} team ± ${(vv.left_wr_sd * 100).toFixed(1)}</span></div>`;
                     }
                 }
-                if (pick.for_you != null && pick.personal && recommendationTarget && recommendationTarget.side === 'left') {   // your own side only
+                if (pick.for_you != null && pick.personal && tgt.side === 'left') {   // your own side only
                     const pf = pick.personal;
                     html += `<div class="why-line why-total"><span class="why-who"><b>For you</b> <span class="why-cls">Exp WR + you on ${esc(champDisplayName(pick.champion))}</span></span><span class="why-val ${pick.for_you >= ref ? 'delta-pos' : 'delta-neg'}">${pct(pick.for_you)}</span>` +
                         `<span class="why-raw">± ${((pick.for_you_sd || 0) * 100).toFixed(1)} · ${pf.games ? `your record ${fmtPersonalPct(pf.offset)} (${pf.wins}-${pf.games - pf.wins})` : 'no games on it'}${Math.abs(pf.penalty) >= 0.0005 ? ` · unfamiliar ${fmtPersonalPct(pf.penalty)} (estimate)` : ''}</span></div>`;
                 }
-                html += `<div class="why-line why-muted"><button type="button" class="link-btn" data-hub="${esc(pick.champion)}" data-hub-role="${recommendationTarget ? recommendationTarget.role : ''}">${esc(champDisplayName(pick.champion))}: all matchups, synergies, builds and your games ›</button></div>`;
+                html += `<div class="why-line why-muted"><button type="button" class="link-btn" data-hub="${esc(pick.champion)}" data-hub-role="${tgt.role || ''}">${esc(champDisplayName(pick.champion))}: all matchups, synergies, builds and your games ›</button></div>`;
                 const div = document.createElement('div');
                 div.className = 'why-panel';
                 div.innerHTML = html;
@@ -6120,12 +6155,13 @@
             function displayFilteredRecommendations() {
                 renderDraftProv();
                 // no slot chosen (after a reset): keep the hint, never a list worked out for an earlier board
-                if (!recommendationTarget) { renderDecisionCard([]); return; }
                 const roleRateThreshold = parseFloat(roleRateFilter.value) || 0;
                 const baseWrThreshold = parseFloat(baseWrFilter.value) || 0;
                 const searchQuery = recommendationSearch.value.toLowerCase();
                 const favoritesOnly = favoritesOnlyToggle.checked;
-                attachPersonal(lastRecommendations); // "For you" column and the decision card (your record + unfamiliarity)
+                // "For you" column and the decision card (your record + unfamiliarity); all roles: each lane with its own role's record
+                if (recommendationTarget) attachPersonal(lastRecommendations);
+                else for (const r of roles) attachPersonal(lastRecommendations.filter(p => p.rec_role === r), r);
 
                 const globallyFilteredRecs = lastRecommendations.filter(pick => {
                     const roleFreq = pick.role_frequency || 0;
@@ -6137,14 +6173,14 @@
                 lastPBestCandidates = globallyFilteredRecs;
                 // champions you can't pick (not owned / not free this week) don't compete either (D13), as in "Best for you"
                 const notPickable = new Set(unavailableChampions);
-                for (const p of globallyFilteredRecs) if (blockedForTarget(p.champion)) notPickable.add(p.champion);
+                for (const p of globallyFilteredRecs) if (blockedForTarget(p.champion, rowTarget(p))) notPickable.add(p.champion);
                 applyPBest(lastRecommendations, globallyFilteredRecs, notPickable);
 
                 const rankMap = new Map();
                 globallyFilteredRecs
                     .sort((a,b) => (b.exp_wr || 0) - (a.exp_wr || 0))
                     .forEach((pick, index) => {
-                        rankMap.set(pick.champion, index + 1);
+                        rankMap.set(recKey(pick.champion, pick.rec_role), index + 1);
                     });
                 const totalRanks = globallyFilteredRecs.length;
 
@@ -6158,7 +6194,7 @@
                 let displayRecs = globallyFilteredRecs.filter(pick => {
                     if (pick.champion === recForceShow) return true;
                     const searchMatch = !q || norm(champDisplayName(pick.champion)).includes(q) || norm(pick.champion).includes(q);
-                    const favoriteMatch = !favoritesOnly || (recommendationTarget && favorites[`${pick.champion}-${recommendationTarget.role}`]);
+                    const favoriteMatch = !favoritesOnly || favorites[`${pick.champion}-${rowRole(pick)}`];
                     const poolMatch = !pool || pool.has(pick.champion);
                     return searchMatch && favoriteMatch && poolMatch;
                 });
@@ -6170,8 +6206,8 @@
                         valB = champDisplayName(b.champion);
                         return sortDirection === 'asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
                     } else if (sortBy === 'rank') {
-                        valA = rankMap.get(a.champion);
-                        valB = rankMap.get(b.champion);
+                        valA = rankMap.get(recKey(a.champion, a.rec_role));
+                        valB = rankMap.get(recKey(b.champion, b.rec_role));
                     } else {
                         valA = a[sortBy];
                         valB = b[sortBy];
@@ -6186,7 +6222,7 @@
 
                 // "Best for you" and For you are about your own picks: an enemy slot gets neither (their numbers would be the enemy's
                 // Exp WR adjusted by your record), as in the mini window
-                const forMe = recommendationTarget.side === 'left';
+                const forMe = !recommendationTarget || recommendationTarget.side === 'left';
                 renderDecisionCard(forMe ? globallyFilteredRecs : [], pool);
                 recommendationList.innerHTML = '';
                 if (displayRecs.length === 0) {
@@ -6202,11 +6238,13 @@
                     const li = document.createElement('li');
                     
                     li.dataset.championName = pick.champion;
+                    const pRole = rowRole(pick);
+                    if (pRole) li.dataset.role = pRole;
                     li.dataset.breakdown = JSON.stringify(pick.breakdown);
                     li.dataset.pp = JSON.stringify({ pp: pick.pp, mean: pick.pp_mean, sd: pick.pp_sd, count: pick.pp_count, priorCount: pick.prior_count, rawCount: pick.raw_count, total: pick.total_delta, ref: pick.ref_count, refLabel: pick.ref_label, refTau: pick.ref_tau_dev });
                     li.dataset.expwr = JSON.stringify({ wr: pick.exp_wr, sd: pick.exp_wr_sd, p50: pick.p_win_gt_50, pAbove: pick.p_above_avg, ref: pick.ref_wr, base: pick.base_win_rate_shrunk, baseSd: pick.base_win_rate_sd, delta: pick.shrunk_delta, deltaSd: pick.shrunk_sd, count: pick.pp_count, priorCount: pick.prior_count, blindEv: pick.blind ? pick.blind.ev : null });
                     li.dataset.pbest = JSON.stringify({ p: pick.p_best, tie: pick.pbest_tie, n: pick.pbest_n });
-                    if (blockedForTarget(pick.champion)) {
+                    if (blockedForTarget(pick.champion, rowTarget(pick))) {
                         li.classList.add('unavailable');
                         if (!unavailableChampions.has(pick.champion)) li.title = 'Not in your champion pool (not owned or free this week)';
                     }
@@ -6250,23 +6288,23 @@
                     const counterBadge = worst
                         ? `<span class="counter-badge" title="">⚠</span>` : '';
                     if (pick.blind) li.dataset.blind = JSON.stringify(pick.blind);
-                    const trend = patchTrendFor(pick.champion, recommendationTarget && recommendationTarget.role);
+                    const trend = patchTrendFor(pick.champion, pRole);
                     if (trend) li.dataset.trend = JSON.stringify(trend);
                     const trendMark = trend && trend.flag ? `<span class="trend-mark ${trend.d > 0 ? 'up' : 'down'}">${trend.d > 0 ? '▲' : '▼'}</span>` : '';
-                    const isFavorite = favorites[`${pick.champion}-${recommendationTarget?.role}`];
+                    const isFavorite = favorites[`${pick.champion}-${pRole}`];
                     const favoriteStar = isFavorite ? '<span class="rec-favorite-star">★</span>' : '';
 
-                    const rank = rankMap.get(pick.champion);
+                    const rank = rankMap.get(recKey(pick.champion, pick.rec_role));
                     const rankStr = `${rank}/${totalRanks}`;
 
                     li.innerHTML = `
                         <div class="detail-col rec-cell-stat">${rankStr}</div>
                         <div class="rec-cell-champ">
                             <img class="rec-img" src="${DDRAGON_BASE_URL}/cdn/${latestPatch}/img/champion/${champData.image.full}">
-                            <div class="rec-name">${bvEsc(champDisplayName(pick.champion))}${favoriteStar}</div>
+                            <div class="rec-name">${bvEsc(champDisplayName(pick.champion))}${favoriteStar}${recommendationTarget ? '' : `<span class="rec-role-tag" title="Suggested for your ${REC_ROLE_NAME[pRole] || pRole} slot">${REC_ROLE_NAME[pRole] || pRole}</span>`}</div>
                             ${counterBadge}
-                            <button class="why-btn${whyOpen.has(whyKey(pick.champion)) ? ' open' : ''}" data-champion="${pick.champion}" title="Why this pick: what makes up its Exp WR">why</button>
-                            <button class="builds-jump" data-champion="${pick.champion}" title="Show this champion's builds (items, runes, spells)">&#9876;</button>
+                            <button class="why-btn${whyOpen.has(whyKey(pick.champion, pRole)) ? ' open' : ''}" data-champion="${pick.champion}" data-role="${pRole || ''}" title="Why this pick: what makes up its Exp WR">why</button>
+                            <button class="builds-jump" data-champion="${pick.champion}" data-role="${pRole || ''}" title="Show this champion's builds (items, runes, spells)">&#9876;</button>
                         </div>
                         <div class="rec-cell-stat expwr-cell ${pick.exp_wr >= (pick.ref_wr ?? 0.5) ? 'delta-pos' : 'delta-neg'}">${expWrStr}${expWrBar}</div>
                         <div class="rec-cell-stat pbest-cell${pick.pbest_tie ? ' pbest-tie' : ''}">${pBestStr}</div>
@@ -6280,7 +6318,7 @@
                         <div class="detail-col rec-cell-stat">${roleFreqStr}</div>
                         <div class="rec-cell-stat you-cell ${youStr ? (pick.for_you >= (pick.ref_wr ?? 0.5) ? 'delta-pos' : 'delta-neg') : ''}">${youStr}${youBar}</div>
                     `;
-                    if (whyOpen.has(whyKey(pick.champion))) li.appendChild(buildWhyPanel(pick, trend));
+                    if (whyOpen.has(whyKey(pick.champion, pRole))) li.appendChild(buildWhyPanel(pick, trend));
                     recommendationList.appendChild(li);
                 });
             }
@@ -6306,7 +6344,7 @@
                 if (selectedChampionFromGrid) {
                     if (!placeFromGrid(clickedSlotInfo.side, clickedSlotInfo.role, selectedChampionFromGrid)) { clearSelections(); return; }
                     refreshUnavailableChampions();
-                    if (recommendationTarget) updateRecommendations();
+                    updateRecommendations();
                     updateAnalysisView();
                     clearSelections();
                     return;
@@ -6331,7 +6369,7 @@
                 if (swapSourceSlot) {
                     if (!placeFromGrid(swapSourceSlot.side, swapSourceSlot.role, champName)) { clearSelections(); return; }
                     refreshUnavailableChampions();
-                    if (recommendationTarget) updateRecommendations();
+                    updateRecommendations();
                     updateAnalysisView();
                     clearSelections();
                 } else {
@@ -6373,7 +6411,7 @@
                 refreshUnavailableChampions();
                 if (lastPickOrder) showPickOrder(lastPickOrder.myPlayers, null, lastPickOrder.theirPlayers, null, lastPickOrder.myCell);
 
-                if (recommendationTarget) updateRecommendations();
+                updateRecommendations();
                 if (activeTab === 'analysis') updateAnalysisView();
             }
 
@@ -6425,6 +6463,12 @@
                     e.stopPropagation();
                     clearSelections();
                     const slot = suggestBtn.closest('.role-slot');
+                    // SUGGEST on the slot already chosen: back to the default, every open role of your team
+                    if (recommendationTarget && recommendationTarget.side === slot.dataset.side && recommendationTarget.role === slot.dataset.role) {
+                        recForceShow = null;   // (a search being typed stays)
+                        clearConnector();
+                        return;
+                    }
                     document.querySelectorAll('.role-slot').forEach(s => s.classList.remove('selected'));
                     slot.classList.add('selected');
                     const newTarget = !recommendationTarget || recommendationTarget.side !== slot.dataset.side || recommendationTarget.role !== slot.dataset.role;
@@ -6472,7 +6516,7 @@
                 if (roleSlot && (roleSlot.dataset.champion || roleSlot.dataset.hover)) {
                     setChampionForSlot(roleSlot.dataset.side, roleSlot.dataset.role, null);
                     refreshUnavailableChampions();
-                    if (recommendationTarget) updateRecommendations();
+                    updateRecommendations();
                     updateAnalysisView();
                 }
             });
@@ -6568,10 +6612,10 @@
                 if (!recommendationTarget && liveMyRole) { const s = document.querySelector(`[data-side='left'][data-role='${liveMyRole}'] .suggest-btn`); if (s) s.click(); }
                 setTimeout(() => {
                     if (recTabBtn && !recTabBtn.classList.contains('active')) recTabBtn.click();
-                    const role = recommendationTarget && recommendationTarget.role;
                     const rowOf = () => [...recommendationList.querySelectorAll('li[data-champion-name]')].find(x => x.dataset.championName === champion);
+                    const role = recommendationTarget ? recommendationTarget.role : (rowOf() && rowOf().dataset.role) || (lastRecommendations.find(p => p.champion === champion) || {}).rec_role || null;
                     let redraw = false;
-                    if (role && !whyOpen.has(whyKey(champion))) { whyOpen.add(whyKey(champion)); redraw = true; }
+                    if (role && !whyOpen.has(whyKey(champion, role))) { whyOpen.add(whyKey(champion, role)); redraw = true; }
                     // a pick the search, Favorites or My pool hides (the card's "outside your pool" pick): show that one row anyway
                     if (role && !rowOf() && recForceShow !== champion) { recForceShow = champion; redraw = true; }
                     if (redraw) displayFilteredRecommendations();
@@ -6728,7 +6772,7 @@
 
                 if (currentRelevantState !== lastKnownPickState || force) {
                     lastKnownPickState = currentRelevantState;
-                    if (recommendationTarget) updateRecommendations();
+                    updateRecommendations();
                     updateAnalysisView();
                 }
             }
@@ -6848,7 +6892,7 @@
                 }
                 await window.electronAPI.saveFavorites(favorites);
                 updateGridFavoriteStar(championName);
-                if (recommendationTarget) updateRecommendations();
+                updateRecommendations();
             }
 
             function updateGridFavoriteStar(championName) {
@@ -7295,11 +7339,7 @@
 
             async function handleFilterChange() {
                 await saveCurrentSettings();
-                if (recommendationTarget) {
-                    await updateRecommendations();
-                } else if (lastRecommendations.length > 0) {
-                    displayFilteredRecommendations();
-                }
+                await updateRecommendations();
                 if (activeTab === 'analysis' || activeTab === 'bans') {
                     await updateAnalysisView();   // (draws the Bans tab too when it is open: Rank, Time Period and Min Games change it)
                 }
@@ -8126,7 +8166,10 @@
                     if (champ) return { champion: champ, role: recommendationTarget.role };
                     const li = recommendationList.querySelector('li[data-champion-name]');
                     if (li) return { champion: li.dataset.championName, role: recommendationTarget.role };
+                    return null;
                 }
+                const top = recommendationList.querySelector('li[data-champion-name][data-role]');
+                if (top) return { champion: top.dataset.championName, role: top.dataset.role };
                 return null;
             }
             // Default role for a champion: the role with the most saved games, else the role it's played in most (LoLalytics data)
@@ -9203,7 +9246,7 @@
                 const why = e.target.closest('.why-btn');
                 if (why) {
                     e.stopPropagation(); e.preventDefault();
-                    const key = whyKey(why.dataset.champion);
+                    const key = whyKey(why.dataset.champion, why.dataset.role || null);
                     if (whyOpen.has(key)) whyOpen.delete(key); else whyOpen.add(key);
                     displayFilteredRecommendations();
                     return;
@@ -9219,8 +9262,8 @@
                 if (!btn) return;
                 e.stopPropagation();
                 e.preventDefault();
-                openBuildsFor(btn.dataset.champion, recommendationTarget && recommendationTarget.role,
-                    recommendationTarget && laneOpponentOf(recommendationTarget.side, recommendationTarget.role));
+                const t = recommendationTarget || (btn.dataset.role ? { side: 'left', role: btn.dataset.role } : null);
+                openBuildsFor(btn.dataset.champion, t && t.role, t && laneOpponentOf(t.side, t.role));
             }, true);
             window.addEventListener('coach-updated', e => { if (buildsShown() && e.detail && e.detail.champ === buildsState.champion && e.detail.role === buildsState.role) buildsPaint(); });
             window.addEventListener('builds-updated', () => {
@@ -9320,11 +9363,12 @@
             });
 
             recommendationList.addEventListener('click', e => {
-                if (!recommendationTarget) return;
                 const li = e.target.closest('li');
                 if (!li || !li.dataset.championName) return;
                 if (li.classList.contains('unavailable')) return;
-                setChampionForSlot(recommendationTarget.side, recommendationTarget.role, li.dataset.championName);
+                const t = recommendationTarget || (li.dataset.role ? { side: 'left', role: li.dataset.role } : null);
+                if (!t) return;
+                setChampionForSlot(t.side, t.role, li.dataset.championName);
                 recommendationSearch.value = '';   // the search found this pick; don't let it filter the next slot's list
                 refreshUnavailableChampions();
                 updateRecommendations();
@@ -9502,7 +9546,7 @@
                     deltaTooltip.style.left = `${left}px`;
                     deltaTooltip.style.top = `${top}px`;
                     const breakdown = JSON.parse(target.dataset.breakdown);
-                    updateTooltipContent(breakdown, recommendationTarget);
+                    updateTooltipContent(breakdown, recommendationTarget || (target.dataset.role ? { side: 'left', role: target.dataset.role } : null));
                 }
             });
             recommendationList.addEventListener('mouseover', e => {
@@ -9560,7 +9604,7 @@
                 const target = e.target.closest('[data-breakdown]');
                 if (target) {
                     const breakdown = JSON.parse(target.dataset.breakdown);
-                    updateTooltipContent(breakdown, recommendationTarget);
+                    updateTooltipContent(breakdown, recommendationTarget || (target.dataset.role ? { side: 'left', role: target.dataset.role } : null));
                     deltaTooltip.style.opacity = '1';
                 }
             });
@@ -9659,7 +9703,7 @@
             function clearConnector() {
                 resultsPanel.classList.remove('highlighted');
                 connectorPath.setAttribute('d', '');
-                if (recTargetPill) recTargetPill.textContent = '';
+                if (recTargetPill) recTargetPill.textContent = 'All open roles';
                 document.querySelectorAll('.role-slot.selected').forEach(s => s.classList.remove('selected'));
                 recommendationTarget = null;
                 updateRecommendations();
@@ -9970,7 +10014,8 @@
             window.DD.selectMyLane = () => {
                 window.DD.showView('draft');
                 const s = liveMyRole && document.querySelector(`[data-side='left'][data-role='${liveMyRole}'] .suggest-btn`);
-                if (s) s.click();
+                const already = recommendationTarget && recommendationTarget.side === 'left' && recommendationTarget.role === liveMyRole;
+                if (s && !already) s.click();
                 window.DD.setDraftTab('recommendations');
                 return !!s;
             };

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2 (2026-12-05): suggestions for every role
+
+- The draft's Recommendations list now shows picks for every open role of your team by default, without choosing a slot first. Each row is tagged with its role, and clicking a row places the champion in that role's slot.
+- SUGGEST under a slot (or the keys 1–5) narrows the list to that slot; pressing SUGGEST on the same slot again goes back to all roles.
+- Why panel, builds, favorites, patch trend and For you follow each row's own role.
+
 ## 1.3.1 (2026-12-05): ships with data
 
 - The installer now comes with saved data, so a new install has it offline from the first start: draft stats for every saved patch from 16.10 to 16.23 (Emerald+, and other ranks for 16.18, 16.19, 16.22 and 16.23), the 30-day data, and Coachless builds for 171 champion-roles. It is unpacked once on first start; data you already have is never replaced.

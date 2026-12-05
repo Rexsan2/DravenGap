@@ -86,7 +86,9 @@ let sess = null, slowPickable = false;
         await h.ev(`(() => { const t = document.getElementById('favorites-only-toggle'); t.checked = !t.checked; t.dispatchEvent(new Event('change')); t.checked = !t.checked; t.dispatchEvent(new Event('change')); return 1; })()`);
         await h.sleep(300);
         afterReset.rowsAfterFilter = (await rows()).length;
-        R.ok('after Reset Draft a search or filter brings back no list: the SUGGEST hint stays, no "Best for you" card', afterReset.rows === 0 && afterReset.rowsAfterFilter === 0 && /Press SUGGEST under a slot/.test(afterReset.text) && !afterReset.card, afterReset);
+        afterReset.roles = await h.ev(`[...new Set([...document.querySelectorAll('#recommendation-list li[data-champion-name]')].map(li => li.dataset.role))]`);
+        afterReset.selected = await h.ev(`document.querySelectorAll('.role-slot.selected').length`);
+        R.ok('after Reset Draft the list goes back to all roles (no slot chosen, rows for several roles), not the old slot list', afterReset.rowsAfterFilter > 0 && afterReset.selected === 0 && afterReset.roles.length > 1 && afterReset.roles.every(Boolean), afterReset);
         await search('');
 
         // ---------- A1-F6: the grid's ▼ toggle keeps the slot you just clicked ----------

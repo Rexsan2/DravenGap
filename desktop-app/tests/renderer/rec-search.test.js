@@ -12,8 +12,20 @@ const R = H.results();
         const suggest = (side, role) => h.ev(`document.querySelector("[data-side='${side}'][data-role='${role}'] .suggest-btn").click(); 1`);
         const search = q => h.ev(`(() => { const s = document.getElementById('recommendation-search'); s.value = ${JSON.stringify(q)}; s.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
 
-        // no slot chosen: the list explains what to do
-        R.ok('no slot chosen: a hint to press SUGGEST under a slot', /Press SUGGEST under a slot/.test(await h.ev(`document.getElementById('recommendation-list').textContent`)));
+        // no slot chosen (the default): picks for every open role of your team, each row tagged with its role
+        const allRoles = () => h.ev(`[...new Set([...document.querySelectorAll('#recommendation-list li[data-champion-name]')].map(li => li.dataset.role || ''))]`);
+        await h.waitFor(`document.querySelectorAll('#recommendation-list li[data-champion-name]').length > 5`, 15000);
+        const def = await allRoles();
+        R.ok('no slot chosen: the list covers all five roles of your team', def.length === 5 && def.every(Boolean), def);
+        // SUGGEST narrows to that slot; SUGGEST on the same slot again goes back to all roles
+        await suggest('left', 'MIDDLE');
+        await h.sleep(500);
+        const narrowed = await allRoles();
+        await suggest('left', 'MIDDLE');
+        await h.sleep(500);
+        const back = await allRoles();
+        const sel = await h.ev(`document.querySelectorAll('.role-slot.selected').length`);
+        R.ok('SUGGEST narrows to one role, SUGGEST again returns to all roles', narrowed.length === 1 && narrowed[0] === 'MIDDLE' && back.length === 5 && sel === 0, { narrowed, back, sel });
 
         // the reported case: search "renat", pick Renata for Support, then the enemy Bot
         await suggest('left', 'SUPPORT');
@@ -41,7 +53,7 @@ const R = H.results();
         await search('le');
         await suggest('right', 'SUPPORT');
         await h.sleep(300);
-        R.ok('re-clicking the same slot keeps the search', (await h.ev(`document.getElementById('recommendation-search').value`)) === 'le');
+        R.ok('re-clicking the same slot goes back to all roles and keeps the search', (await h.ev(`document.getElementById('recommendation-search').value`)) === 'le' && (await h.ev(`document.querySelectorAll('.role-slot.selected').length`)) === 0);
 
         R.ok('no uncaught errors', !h.logs.some(l => /Uncaught|TypeError|ReferenceError/.test(l)), h.logs.filter(l => /Uncaught|TypeError|ReferenceError/.test(l)).slice(-5));
     } catch (e) { R.ok('exception', false, e.stack); }
