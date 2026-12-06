@@ -109,14 +109,18 @@
         return { key: part.key, val, exp, pct, effect: part.effect };
     }
 
-    async function postMatch(id, puuid) {
-        if (sent.has(id)) return;
-        const r = await api.invoke('profile:match', { id, puuid }).catch(() => null);
+    // Returns what happened ('posted' or why not); force (the "Post my last game" button): again, and older than 3 hours too.
+    async function postMatch(id, puuid, force = false) {
+        if (sent.has(id) && !force) return 'already posted';
+        const r = await api.invoke('profile:match', { id, puuid }).catch(e => ({ ok: false, error: e.message }));
         const m = r && r.ok && r.match;
-        const mayhem = !!m && m.queueId === MAYHEM;
-        if (!m || m.remake || !(SR.has(m.queueId) || mayhem) || Date.now() - (m.end || 0) > 3 * 3600000) return;
+        if (!m) return 'could not load the game: ' + ((r && (r.error || r.code)) || 'no answer');
+        const mayhem = m.queueId === MAYHEM;
+        if (m.remake) return 'remake';
+        if (!(SR.has(m.queueId) || mayhem)) return `not a Summoner's Rift or ARAM Mayhem game (queue ${m.queueId})`;
+        if (!force && Date.now() - (m.end || 0) > 3 * 3600000) return 'older than 3 hours';
         const me = m.players.find(p => p.puuid === puuid);
-        if (!me) return;
+        if (!me) return 'you are not in this game';
         sent.add(id); localStorage.setItem('discordSent', JSON.stringify([...sent].slice(-200)));
         const sq = await loadSquad(puuid);
         const M = window.DDScoreMath;
@@ -146,15 +150,24 @@
             allies: team.map(p => champName(p.champ)), enemies: other.map(p => champName(p.champ)), players, builds };
         // the bot stores the game and answers with the roasts and the leaderboard; the cards are drawn here and sent back
         const ans = await send(ev);
-        if (!ans || !ans.ok) throw new Error((ans && ans.error) || 'no answer');
+        if (!ans || !ans.ok) { sent.delete(id); throw new Error((ans && ans.error) || 'no answer'); }   // not sent: the next update tries again
         // the bot posted the report and the leaderboard (text); the Build Check card is drawn here
-        if (!builds.length) return;
+        if (!builds.length) return 'posted';
         const done = await send({ type: 'cards', gameId: id, builds: await draw(Cards.builds(ev, ans.builds || {}, champImg)) });
         if (!done || !done.ok) throw new Error((done && done.error) || 'no answer');
+        return 'posted';
+    }
+    // the last automatic try, shown under the Discord settings (and in the console)
+    function noteResult(id, res) {
+        const line = `${new Date().toLocaleTimeString()} · ${id}: ${res}`;
+        localStorage.setItem('discordLast', line);
+        console.log('discord post-match:', line);
+        if (res !== 'already posted') msg('Last game: ' + line, !/^posted/.test(res));
     }
     api.on('profile:update', ev => {
         if (!on || !ev || ev.kind !== 'matches' || !ev.owner || !ev.puuid || !ev.ids || !ev.ids.length) return;
-        postMatch(ev.ids[0], ev.puuid).catch(e => console.warn('discord post-match:', e));
+        const id = ev.ids[0];
+        postMatch(id, ev.puuid).then(res => noteResult(id, res), e => noteResult(id, 'failed: ' + e.message));
     });
 
     // ---------------------------------------------------------------- settings
@@ -170,6 +183,7 @@
         if ($('discord-aliases-input')) $('discord-aliases-input').value = s.discordAliases || '';
         // champion select already running at start-up
         api.invoke('profile:me').then(r => { if (on && r && r.phase === 'ChampSelect') { queueId = r.queueId || queueId; start(); } }).catch(() => {});
+        if (localStorage.getItem('discordLast')) msg('Last game: ' + localStorage.getItem('discordLast'));
     })();
     const save = () => DD.patchSettings({ discordOn: $('discord-on-toggle').checked, discordUrl: $('discord-url-input').value.trim(), discordSecret: $('discord-secret-input').value.trim(), discordAliases: $('discord-aliases-input') ? $('discord-aliases-input').value.trim() : '' });
     // 'Shown, smurf, smurf' per line -> [['Shown', 'smurf', 'smurf'], ...]
@@ -189,6 +203,21 @@
             msg(`Connected. Uploading champion icons… ${e.missing} left`);
         }
         msg('Connected. The bot posted its messages in your channel.');
+    });
+
+    // post (again) your newest game: a game that was missed, or to see why one was not posted
+    if ($('discord-resend-btn')) $('discord-resend-btn').addEventListener('click', async () => {
+        msg('Posting your last game…');
+        try {
+            await save().catch(() => {});
+            const me = await owner();
+            if (!me || !me.puuid) { msg('Failed: your account is not known yet (open Profile once).', true); return; }
+            const r = await api.invoke('profile:matches', { puuid: me.puuid, platform: me.platform, group: 'all', start: 0 });
+            const id = r && r.ok && r.matches && r.matches[0] && r.matches[0].id;
+            if (!id) { msg('Failed: no games found' + (r && r.error ? ': ' + r.error : '.'), true); return; }
+            const res = await postMatch(id, me.puuid, true);
+            msg(`${id}: ${res}`, res !== 'posted');
+        } catch (e) { msg('Failed: ' + e.message, true); }
     });
 
     DD.discord = { postMatch, draftTick, isOn: () => on };
