@@ -21,6 +21,8 @@
 
     const send = ev => api.invoke('discord:send', ev).catch(e => ({ ok: false, error: e.message }));
     const champName = id => { const c = (DD.getChampions() || []).find(x => x.id === id || Number(x.key) === Number(id)); return c ? c.name : String(id); };
+    // a player's champion: Riot's games carry the name, games read from the client (ARAM Mayhem) only the numeric id
+    const champOf = p => champName(p.champ || p.champId);
     // a champion's icon from its display name (the bot's history keeps names)
     const champImg = name => { const c = (DD.getChampions() || []).find(x => x.name === name || x.id === name); return c && DD.champImg ? DD.champImg(c.id) : ''; };
     const Cards = window.DDCards;
@@ -139,7 +141,7 @@
             const i = m.players.indexOf(p);
             const b = M && isSquad(p) ? M.ddScoreBreakdown(m.players, opts, i) : null;
             // squad players by puuid, under their current name (a renamed friend stays one row on the leaderboard)
-            return { who: p === me ? p.name : sqName(p) || p.name, squad: isSquad(p), me: p === me, champ: champName(p.champ), role: POS_ROLE[p.pos] || '', k: p.k, d: p.d, a: p.a, vis: p.vis,
+            return { who: p === me ? p.name : sqName(p) || p.name, squad: isSquad(p), me: p === me, champ: champOf(p), role: POS_ROLE[p.pos] || '', k: p.k, d: p.d, a: p.a, vis: p.vis,
                 score: p.sc, badge: p.bd, dmgShare: p.dmg / teamDmg, weak: b ? weakest(b, p, m.players) : null };
         });
         const builds = [];
@@ -147,11 +149,11 @@
             const role = POS_ROLE[p.pos];
             if (!role || !DD.discordBuildCheck) continue;
             const c = await DD.discordBuildCheck(p.champ, role, { items: p.items, keystone: p.keystone }).catch(() => null);
-            if (c) builds.push({ who: p === me ? p.name : sqName(p) || p.name, champ: champName(p.champ), flags: c.flags.map(f => ({ ...f, builtWpa: +(f.builtWpa * 100).toFixed(1), shouldWpa: +(f.shouldWpa * 100).toFixed(1) })) });
+            if (c) builds.push({ who: p === me ? p.name : sqName(p) || p.name, champ: champOf(p), flags: c.flags.map(f => ({ ...f, builtWpa: +(f.builtWpa * 100).toFixed(1), shouldWpa: +(f.shouldWpa * 100).toFixed(1) })) });
         }
         const other = m.players.filter(p => p.team !== me.team);
         const ev = { type: 'postmatch', gameId: id, t: m.end, win: me.win, dur: m.dur, queue: mayhem ? 'ARAM Mayhem' : QUEUE[m.queueId] || 'Game', patch: m.patch, mode: mayhem ? 'mayhem' : 'sr',
-            allies: team.map(p => champName(p.champ)), enemies: other.map(p => champName(p.champ)), players, builds };
+            allies: team.map(p => champOf(p)), enemies: other.map(p => champOf(p)), players, builds };
         // the bot stores the game and answers with the roasts and the leaderboard; the cards are drawn here and sent back
         const ans = await send(ev);
         if (!ans || !ans.ok) { sent.delete(id); throw new Error((ans && ans.error) || 'no answer'); }   // not sent: the next update tries again
