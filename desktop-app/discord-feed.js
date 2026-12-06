@@ -112,7 +112,11 @@
     // Returns what happened ('posted' or why not); force (the "Post my last game" button): again, and older than 3 hours too.
     async function postMatch(id, puuid, force = false) {
         if (sent.has(id) && !force) return 'already posted';
-        const r = await api.invoke('profile:match', { id, puuid }).catch(e => ({ ok: false, error: e.message }));
+        // profile:match needs the region (it is checked even when the game is already saved, e.g. ARAM Mayhem from the client)
+        const own = await owner();
+        const platform = (own && own.platform) || null;
+        if (!platform) return 'could not load the game: your region is not known yet (open the League client or Profile once)';
+        const r = await api.invoke('profile:match', { id, puuid, platform }).catch(e => ({ ok: false, error: e.message }));
         const m = r && r.ok && r.match;
         if (!m) return 'could not load the game: ' + ((r && (r.error || r.code)) || 'no answer');
         const mayhem = m.queueId === MAYHEM;
