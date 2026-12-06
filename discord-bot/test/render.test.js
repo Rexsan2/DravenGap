@@ -64,6 +64,17 @@ r = await call({ type: 'cards', gameId: 'EUW1_1', builds: PNG });
 const bd = posted.find(p => p.url.endsWith('/messages/101'));
 ok(r.status === 200 && bd.file && JSON.stringify(bd.body).includes('attachment://builds.png') && kv.get('img:builds') === PNG, 'build check card');
 
+// ARAM Mayhem: a report, but the game never reaches the history / leaderboard
+const gamesBefore = kv.get('games');
+const mayhem = { ...post, gameId: 'EUW1_2', queue: 'ARAM Mayhem', mode: 'mayhem', builds: [], players: players.map(p => ({ ...p, role: '' })) };
+posted.length = 0;
+r = await call(mayhem);
+const mhBody = JSON.stringify((posted.find(p => p.url.endsWith('/messages/100')) || {}).body || {});
+ok(r.status === 200 && mhBody.includes('ARAM Mayhem') && mhBody.includes('Gap Report') && mhBody.includes('does not count for the leaderboard'), 'mayhem: report posted');
+ok(kv.get('games') === gamesBefore && !posted.some(p => p.url.endsWith('/messages/102')), 'mayhem: no history, leaderboard untouched');
+ok(JSON.parse(kv.get('post')).gameId === 'EUW1_2' && /Weakest/.test(V.breakdown(mayhem).content) && !V.breakdown(mayhem).content.includes('?)'), 'mayhem: breakdown without roles');
+await call(post);   // the Rift game back as the last post for the checks below
+
 // history: board data and tilt
 const hist = [];
 for (let g = 0; g < 40; g++) hist.push({ id: 'g' + g, t: now - (40 - g) * 3600000 * 5, win: g % 3 !== 0, players: [

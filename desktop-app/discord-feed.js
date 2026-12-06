@@ -4,6 +4,7 @@
 //  - draft_end:  champion select ended without a game (dodge)
 //  - postmatch:  your finished game (profile:update after the game is downloaded): DD Scores of your team, the stat behind each
 //                squad player's weakest part, and a build check per squad player (DD.discordBuildCheck)
+//                ARAM Mayhem games too (mode 'mayhem'): the report only, no build check, and the bot keeps them off the leaderboard
 // Only the owner's own games are sent. The squad: Played With partners with at least SQUAD_MIN games together.
 (function () {
     'use strict';
@@ -13,6 +14,7 @@
     const SQUAD_MIN = 10;
     const QUEUE = { 400: 'Normal Draft', 420: 'Ranked Solo/Duo', 430: 'Normal Blind', 440: 'Ranked Flex', 480: 'Swiftplay', 490: 'Quickplay', 700: 'Clash' };
     const SR = new Set([400, 420, 430, 440, 480, 490, 700]);
+    const MAYHEM = 2400;   // ARAM: Mayhem: a post-match report, but never the leaderboard (DD Score without roles)
     const ROLE = { top: 'TOP', jungle: 'JUNGLE', middle: 'MIDDLE', bottom: 'BOTTOM', utility: 'SUPPORT' };
     let on = false, timer = null, lastSig = '', draftGame = null, queueId = null, squad = new Map(), squadAt = 0;
     const sent = new Set(JSON.parse(localStorage.getItem('discordSent') || '[]'));
@@ -111,7 +113,8 @@
         if (sent.has(id)) return;
         const r = await api.invoke('profile:match', { id, puuid }).catch(() => null);
         const m = r && r.ok && r.match;
-        if (!m || m.remake || !SR.has(m.queueId) || Date.now() - (m.end || 0) > 3 * 3600000) return;
+        const mayhem = !!m && m.queueId === MAYHEM;
+        if (!m || m.remake || !(SR.has(m.queueId) || mayhem) || Date.now() - (m.end || 0) > 3 * 3600000) return;
         const me = m.players.find(p => p.puuid === puuid);
         if (!me) return;
         sent.add(id); localStorage.setItem('discordSent', JSON.stringify([...sent].slice(-200)));
@@ -119,7 +122,7 @@
         const M = window.DDScoreMath;
         const mr = await api.invoke('profile:score-model').catch(() => null);
         const model = m.scm && mr && mr.ok && mr.model && mr.model.usable ? mr.model : null;
-        const opts = { dur: m.dur, remake: m.remake, sr: true, model };
+        const opts = { dur: m.dur, remake: m.remake, sr: !mayhem, model };   // as the profile scored it (profile-compact.js)
         const team = m.players.filter(p => p.team === me.team);
         const teamDmg = team.reduce((t, p) => t + p.dmg, 0) || 1;
         const sqName = p => sq.get(p.puuid) || sq.get(`${p.name}#${p.tag}`.toLowerCase());
@@ -132,14 +135,14 @@
                 score: p.sc, badge: p.bd, dmgShare: p.dmg / teamDmg, weak: b ? weakest(b, p, m.players) : null };
         });
         const builds = [];
-        for (const p of team.filter(isSquad)) {
+        for (const p of mayhem ? [] : team.filter(isSquad)) {   // Coachless builds are Summoner's Rift builds
             const role = POS_ROLE[p.pos];
             if (!role || !DD.discordBuildCheck) continue;
             const c = await DD.discordBuildCheck(p.champ, role, { items: p.items, keystone: p.keystone }).catch(() => null);
             if (c) builds.push({ who: p === me ? p.name : sqName(p) || p.name, champ: champName(p.champ), flags: c.flags.map(f => ({ ...f, builtWpa: +(f.builtWpa * 100).toFixed(1), shouldWpa: +(f.shouldWpa * 100).toFixed(1) })) });
         }
         const other = m.players.filter(p => p.team !== me.team);
-        const ev = { type: 'postmatch', gameId: id, t: m.end, win: me.win, dur: m.dur, queue: QUEUE[m.queueId] || 'Game', patch: m.patch,
+        const ev = { type: 'postmatch', gameId: id, t: m.end, win: me.win, dur: m.dur, queue: mayhem ? 'ARAM Mayhem' : QUEUE[m.queueId] || 'Game', patch: m.patch, mode: mayhem ? 'mayhem' : 'sr',
             allies: team.map(p => champName(p.champ)), enemies: other.map(p => champName(p.champ)), players, builds };
         // the bot stores the game and answers with the roasts and the leaderboard; the cards are drawn here and sent back
         const ans = await send(ev);

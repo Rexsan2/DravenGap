@@ -83,7 +83,7 @@ export function report(ev, games, now) {
         } else if (p.score < 7) out.push({ ...base, kind: 'meh', line: R.pick(R.MEH, seed + p.who) });
         else out.push({ ...base, kind: 'solid', line: 'Solid. No notes.' });
     }
-    for (const p of squad) {
+    for (const p of ev.mode === 'mayhem' ? [] : squad) {   // tilt: Summoner's Rift history only
         const t = S.tilt(games, p.who, now);
         if (t) out.push({ kind: 'tilt', who: p.who, line: R.fill(R.pick(R.TILT, seed + p.who), { who: p.who, streak: t.streak, drop: t.drop.toFixed(1) }) });
     }
@@ -106,7 +106,8 @@ export function postMatch(ev, games, now, h) {
         lines.length && sep(), lines.length && text('**The Gap Report**'), ...lines,
         sep(false),
         row(button('pm:breakdown', 'Full breakdown'), button('pm:appeal', 'Appeal ruling')),
-        text('-# DD Score 0 to 10 · compared with the same position in this game')
+        text(ev.mode === 'mayhem' ? '-# DD Score 0 to 10 · compared with the whole lobby (no roles in ARAM) · does not count for the leaderboard'
+            : '-# DD Score 0 to 10 · compared with the same position in this game')
     ]);
 }
 
@@ -127,7 +128,7 @@ export const builds = () => panel(COLOR.orange, [gallery('builds.png')]);
 export function breakdown(ev) {
     const lines = ev.players.filter(p => p.squad).map(p => {
         const w = p.weak ? R.fill(R.FACT[p.weak.key] || '', { val: p.weak.val, exp: p.weak.exp, pct: p.weak.pct, role: ROLE_NAME[p.role] || 'player' }) : 'nothing below a typical player';
-        return `**${esc(p.who)}** (${esc(p.champ)}, ${ROLE_NAME[p.role] || '?'}) · ${p.score?.toFixed(1) ?? '–'} · ${p.k}/${p.d}/${p.a} · ${Math.round((p.dmgShare || 0) * 100)}% of team damage\nWeakest: ${w}`;
+        return `**${esc(p.who)}** (${esc(p.champ)}${ROLE_NAME[p.role] ? ', ' + ROLE_NAME[p.role] : ''}) · ${p.score?.toFixed(1) ?? '–'} · ${p.k}/${p.d}/${p.a} · ${Math.round((p.dmgShare || 0) * 100)}% of team damage\nWeakest: ${w}`;
     });
     return { content: clip(lines.join('\n\n') || 'No squad players in this game.', 2000), flags: 64 };
 }

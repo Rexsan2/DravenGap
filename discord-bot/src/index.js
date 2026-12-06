@@ -7,6 +7,7 @@
 //   draft { ..., image? }              the live draft (image: the team strip, PNG base64)
 //   draft_end { gameId }               champion select ended without a game
 //   postmatch { ...game }              store the game, post the report and the leaderboard; answers { builds } (notes for the card)
+//                                      mode 'mayhem' (ARAM Mayhem): the report only; the game stays out of the history (leaderboard)
 //   backfill { games }                 past squad games into the history (then the leaderboard)
 //   cards { gameId, builds }           the Build Check card the app drew (PNG base64)
 //   avatar { image }                   the bot's profile picture
@@ -89,13 +90,14 @@ async function onEvent(env, ev) {
             ev = canonEvent(ev, al);
             const [games0, h] = await Promise.all([loadGames(env, al), helpers(env)]);
             const squad = ev.players.filter(p => p.squad && p.score != null);
-            const games = squad.length ? S.addGame(games0, {
+            const counts = ev.mode !== 'mayhem';   // ARAM Mayhem: a report, but no DD Score leaderboard / history
+            const games = counts && squad.length ? S.addGame(games0, {
                 id: ev.gameId, t: ev.t || Date.now(), win: !!ev.win, queue: ev.queue,
                 players: squad.map(p => ({ who: p.who, role: p.role === 'SUPPORT' ? 'UTILITY' : p.role, champ: p.champ, score: p.score, k: p.k, d: p.d, a: p.a, vis: p.vis || 0 }))
             }) : games0;
-            await Promise.all([putJson(env, 'games', games), putJson(env, 'post', ev)]);
+            await Promise.all([counts && putJson(env, 'games', games), putJson(env, 'post', ev)]);
             await upsert(env, 'game', V.postMatch(ev, games, Date.now(), h));
-            await upsert(env, 'board', await boardMessage(env, h, games));
+            if (counts) await upsert(env, 'board', await boardMessage(env, h, games));
             return { builds: V.buildNotes(ev) };
         }
         case 'backfill': {   // past games for the history only (no report): { games: [{ id, t, win, queue, players: [...] }] }, then the leaderboard
