@@ -1,6 +1,7 @@
 // desktop-app/discord-feed.js
 // Discord bot feed (renderer side). Builds the events the bot server turns into messages (discord-main.js sends them):
-//  - draft:      your champion select, every 2 s while it changes (DD.discordDraftData: top 4 picks per open lane, top 4 bans)
+//  - draft:      your champion select, every 2 s while it changes (DD.discordDraftData: top 4 picks per open lane, top 4 bans;
+//                once all 10 are picked, the Draft Analysis tab's verdict, lanes and matchup grid, drawn under the teams)
 //  - draft_end:  champion select ended without a game (dodge)
 //  - postmatch:  your finished game (profile:update after the game is downloaded): DD Scores of your team, the stat behind each
 //                squad player's weakest part, and a build check per squad player (DD.discordBuildCheck)
@@ -67,19 +68,21 @@
         const cur = acts.find(a => a.isInProgress && !a.completed);
         const actor = cur && cells.find(c => c.cellId === cur.actorCellId);
         const t = s.timer || {};
-        const phase = t.phase === 'BAN_PICK' ? (cur && cur.type === 'ban' ? 'Ban phase' : 'Pick phase') : t.phase === 'FINALIZATION' ? 'Locked in' : 'Planning';
+        // FINALIZATION and GAME_STARTING: everyone has locked in (the last one used to fall through to 'Planning')
+        const phase = t.phase === 'BAN_PICK' ? (cur && cur.type === 'ban' ? 'Ban phase' : 'Pick phase') : !t.phase || t.phase === 'PLANNING' ? 'Planning' : 'Locked in';
         const ev = {
             type: 'draft', gameId: d.gameId, queue: QUEUE[queueId] || 'Draft', myRole: d.myRole, me: (me && me.gameName) || 'You', phase,
             acting: cur ? { who: actor ? whoOf(actor) : 'Enemy team', type: cur.type } : null,
             squad: cells.filter(c => c.cellId !== s.localPlayerCellId && cellName(c)).map(cellName),
-            ally: d.ally.map(a => ({ ...a, who: whoOf(byRole[a.role]) })), enemy: d.enemy, banned: d.banned, open: d.open, bans: d.bans, data: d.data
+            ally: d.ally.map(a => ({ ...a, who: whoOf(byRole[a.role]) })), enemy: d.enemy, banned: d.banned, open: d.open, bans: d.bans, data: d.data,
+            analysis: d.analysis || null   // all 10 picked: the card adds the Draft Analysis tab under the teams
         };
         const sig = JSON.stringify(ev);
         if (sig === lastSig) return;
         lastSig = sig;
         draftGame = d.gameId;
         ev.endsAt = Number.isFinite(t.adjustedTimeLeftInPhase) && t.adjustedTimeLeftInPhase > 0 ? Date.now() + t.adjustedTimeLeftInPhase : null;
-        ev.image = await draw(Cards.draftStrip(ev));
+        ev.image = await draw(ev.analysis ? Cards.draftAnalysis(ev) : Cards.draftStrip(ev));
         if (sig !== lastSig) return;   // champion select moved on while drawing: the next tick sends the newer one
         await send(ev);
     }

@@ -6651,8 +6651,34 @@
                 }) : [];
                 const names = t => roles.map(r => ({ role: r, champ: t[r] ? champDisplayName(t[r]) : null, img: t[r] ? champImgUrl(t[r]) : '' }));
                 return { gameId: liveGameId, myRole: liveMyRole, ally: names(my), enemy: names(enemy), banned: [...liveBans].map(c => ({ champ: champDisplayName(c), img: champImgUrl(c) })),
-                    open, bans, data: `${periodLabel(tp)} · ${RANKS[rank] || rank}` };
+                    open, bans, data: `${periodLabel(tp)} · ${RANKS[rank] || rank}`, analysis: discordDraftAnalysis(my, enemy, ds) };
             };
+            // The Draft Analysis tab's numbers for a full draft (5 v 5), as plain data for the Discord card; null before that.
+            // Same sources as renderAnalysisView: the verdict, the lane rows (getAnalysis + the verdict's Exp WR) and the adjusted grid.
+            function discordDraftAnalysis(my, enemy, ds) {
+                if (!roles.every(r => my[r] && enemy[r])) return null;
+                try {
+                    const v = getDraftVerdict(my, enemy, ds);
+                    const a = getAnalysis(my, enemy, ds);
+                    const cells = getMatchupGrid(my, enemy, ds);
+                    if (!v || v.left_wr == null || !a) return null;
+                    const val = c => c && !c.none && Number.isFinite(c.mean) ? c.mean : null;
+                    const side = (cd, s, role) => {
+                        if (!cd || !cd.champion) return null;
+                        const vr = v.champs && v.champs[s] && v.champs[s][role];
+                        return { champ: champDisplayName(cd.champion), img: champImgUrl(cd.champion), wr: cd.base_wr_shrunk ?? cd.base_wr ?? null, delta: cd.total_delta || 0,
+                            exp: vr && Number.isFinite(vr.exp_wr) ? vr.exp_wr : null, ref: vr ? vr.ref_wr ?? 0.5 : 0.5 };
+                    };
+                    const sy = cells._synergy;
+                    return {
+                        wr: v.left_wr, sd: v.left_wr_sd, pBetter: v.p_left_better, strength: v.strength_pts, interact: v.interact_pts,
+                        leftRaw: a.my_team_total_delta, rightRaw: a.enemy_team_total_delta,
+                        lanes: a.analysis_results.map(l => ({ role: l.role, left: side(l.my_champ, 'left', l.role), right: side(l.enemy_champ, 'right', l.role), lane: val(cells[l.role] && cells[l.role][l.role]) })),
+                        grid: roles.map(lr => roles.map(rr => val(cells[lr] && cells[lr][rr]))),
+                        synergy: sy ? { left: sy.left.sum, leftPairs: sy.left.pairs, right: sy.right.sum, rightPairs: sy.right.pairs } : null
+                    };
+                } catch (e) { console.warn('discord draft analysis:', e); return null; }
+            }
             // A row clicked in the mini window: show it in the draft with its "why" panel open
             window.DD.showPickInDraft = champion => {
                 window.DD.showView('draft');
