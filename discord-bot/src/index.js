@@ -2,7 +2,8 @@
 //   POST /event         from the DravenGap app (Authorization: Bearer APP_SECRET)
 //   POST /interactions  from Discord (signed): button clicks on the bot's messages
 // Events:
-//   init { aliases? }                  post the three messages (or re-post deleted ones); aliases: same-person groups
+//   init { aliases? }                  post the three messages (or re-post deleted ones), top to bottom: leaderboard, Build Check,
+//                                      draft / report (re-posted in that order when they are not); aliases: same-person groups
 //   emojis                             upload missing champion emojis (20 a call; answers { added, missing })
 //   draft { ..., image? }              the live draft (image: the team strip, PNG base64)
 //   draft_end { gameId }               champion select ended without a game
@@ -60,6 +61,20 @@ async function boardMessage(env, h, games) {
     return V.board(games || await loadGames(env), view, Date.now(), h);
 }
 
+// The channel reads top to bottom: leaderboard, Build Check, then the live draft / report (newest, nearest the input box).
+// Discord cannot move a message, so when the three are not in that order (message ids grow with time) they are deleted here
+// and init posts them again in order. Already in order: nothing changes (they are only edited).
+const ORDER = ['board', 'builds', 'game'];
+async function keepOrder(env) {
+    const ids = await Promise.all(ORDER.map(s => env.STATE.get('msg:' + s)));
+    if (ids.every(Boolean) && ids.every((id, i) => !i || BigInt(ids[i - 1]) < BigInt(id))) return;
+    for (const [i, slot] of ORDER.entries()) {
+        if (!ids[i]) continue;
+        await api(env, 'DELETE', `/channels/${env.CHANNEL_ID}/messages/${ids[i]}`);
+        await env.STATE.delete('msg:' + slot);
+    }
+}
+
 async function onEvent(env, ev) {
     switch (ev.type) {
         case 'init': {   // optional aliases: [['Shown', 'smurf', ...]] replaces the same-person groups
@@ -67,9 +82,10 @@ async function onEvent(env, ev) {
             const al = await aliasesOf(env);
             const [h, post0, games, buildsImg] = await Promise.all([helpers(env), getJson(env, 'post', null), loadGames(env, al), env.STATE.get('img:builds')]);
             const post = canonEvent(post0, al);
-            await upsert(env, 'game', post ? V.postMatch(post, games, Date.now(), h) : V.idle('game'));
-            await upsert(env, 'builds', buildsImg ? V.builds() : V.idle('builds'), buildsImg, 'builds.png');
+            await keepOrder(env);
             await upsert(env, 'board', await boardMessage(env, h, games));
+            await upsert(env, 'builds', buildsImg ? V.builds() : V.idle('builds'), buildsImg, 'builds.png');
+            await upsert(env, 'game', post ? V.postMatch(post, games, Date.now(), h) : V.idle('game'));
             return {};
         }
         case 'emojis': return await syncEmojis(env);

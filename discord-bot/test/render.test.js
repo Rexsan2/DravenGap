@@ -7,7 +7,7 @@ import * as V from '../src/render.js';
 let n = 0; const ok = (c, m) => { assert(c, m); n++; };
 const kv = new Map();
 const env = { CHANNEL_ID: '1', DISCORD_BOT_TOKEN: 't', APP_SECRET: 'secret', DISCORD_PUBLIC_KEY: '',
-    STATE: { get: async k => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); } } };
+    STATE: { get: async k => kv.get(k) ?? null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); } } };
 const posted = []; let nextId = 100;
 globalThis.fetch = async (url, init) => {
     let body = null, file = null;
@@ -25,15 +25,27 @@ const PNG = Buffer.from('fake-png').toString('base64');
 
 ok((await call({ type: 'init' }, 'nope')).status === 401, 'wrong secret refused');
 let r = await call({ type: 'init' });
-ok(r.status === 200 && posted.filter(p => p.method === 'POST').length === 3 && kv.get('msg:board') === '102', 'init posts three text messages');
-ok(posted.some(p => p.method === 'PUT' && p.url.includes('/pins/102')), 'board pinned');
+ok(r.status === 200 && posted.filter(p => p.method === 'POST').length === 3 && kv.get('msg:board') === '100', 'init posts three text messages');
+ok(posted.some(p => p.method === 'PUT' && p.url.includes('/pins/100')), 'board pinned');
 ok(posted.filter(p => p.body).every(p => Array.isArray(p.body.attachments) && p.body.flags === V.V2 && p.body.components[0].type === 17), 'panels (component layout) without stale attachments');
+ok(kv.get('msg:builds') === '101' && kv.get('msg:game') === '102', 'top to bottom: leaderboard, Build Check, game');
+// in order already: init only edits; out of order (the old layout: game first): deleted and posted again in order
+posted.length = 0;
+await call({ type: 'init' });
+ok(!posted.some(p => p.method === 'POST' || p.method === 'DELETE'), 'init keeps messages that are already in order');
+kv.set('msg:game', '90'); kv.set('msg:builds', '91'); kv.set('msg:board', '92'); posted.length = 0;
+await call({ type: 'init' });
+ok(['90', '91', '92'].every(id => posted.some(p => p.method === 'DELETE' && p.url.endsWith('/messages/' + id))), 'out-of-order messages deleted');
+const ids = ['board', 'builds', 'game'].map(s => BigInt(kv.get('msg:' + s)));
+ok(ids[0] < ids[1] && ids[1] < ids[2] && posted.some(p => p.method === 'PUT' && p.url.includes('/pins/' + ids[0])), 'reposted top to bottom, board pinned again');
+// later tests expect ids 100 / 101 / 102: put them back
+kv.set('msg:board', '100'); kv.set('msg:builds', '101'); kv.set('msg:game', '102');
 
 // draft: a picture plus the live countdown line
 posted.length = 0;
 r = await call({ type: 'draft', gameId: 7, phase: 'Pick phase', acting: { who: 'Sam', type: 'pick' }, endsAt: Date.now() + 20000, image: PNG });
 const d = posted.find(p => p.method === 'PATCH');
-ok(r.status === 200 && d.url.endsWith('/messages/100') && d.file && d.body.attachments[0].filename === 'game.png', 'draft edits the game message with the image');
+ok(r.status === 200 && d.url.endsWith('/messages/102') && d.file && d.body.attachments[0].filename === 'game.png', 'draft edits the game message with the image');
 const dtext = JSON.stringify(d.body);
 ok(/Sam is picking/.test(dtext) && /<t:\d+:R>/.test(dtext) && dtext.includes('attachment://game.png'), 'countdown line and the strip');
 ok(!JSON.parse(kv.get('draft')).image, 'the image is not stored with the draft');
@@ -52,8 +64,8 @@ const post = { type: 'postmatch', gameId: 'EUW1_1', t: now, win: true, dur: 1935
     builds: [{ who: 'Jun', champ: 'Aatrox', flags: [{ kind: 'ITEM', built: "Sterak's Gage", builtWpa: -1.2, should: 'Eclipse', shouldWpa: 1.1 }] }, { who: 'Rex', champ: 'Ezreal', flags: [] }] };
 posted.length = 0;
 r = await call(post);
-const pmBody = JSON.stringify(posted.find(p => p.url.endsWith('/messages/100')).body);
-ok(r.status === 200 && pmBody.includes('Gap Report') && pmBody.includes('7 deaths vs 4.2 expected') && posted.some(p => p.url.endsWith('/messages/102')), 'postmatch posts the report and the board');
+const pmBody = JSON.stringify(posted.find(p => p.url.endsWith('/messages/102')).body);
+ok(r.status === 200 && pmBody.includes('Gap Report') && pmBody.includes('7 deaths vs 4.2 expected') && posted.some(p => p.url.endsWith('/messages/100')), 'postmatch posts the report and the board');
 const rep = V.report(post, [], now);
 ok(rep.some(x => x.kind === 'mvp' && x.who === 'Rex') && !rep.some(x => x.who === 'Random'), 'MVP line, randoms not roasted');
 ok(r.body.builds.flags.length === 1 && r.body.builds.clean[0] === 'Rex' && r.body.builds.unchecked[0] === 'Sam', 'build notes');
@@ -69,9 +81,9 @@ const gamesBefore = kv.get('games');
 const mayhem = { ...post, gameId: 'EUW1_2', queue: 'ARAM Mayhem', mode: 'mayhem', builds: [], players: players.map(p => ({ ...p, role: '' })) };
 posted.length = 0;
 r = await call(mayhem);
-const mhBody = JSON.stringify((posted.find(p => p.url.endsWith('/messages/100')) || {}).body || {});
+const mhBody = JSON.stringify((posted.find(p => p.url.endsWith('/messages/102')) || {}).body || {});
 ok(r.status === 200 && mhBody.includes('ARAM Mayhem') && mhBody.includes('Gap Report') && mhBody.includes('does not count for the leaderboard'), 'mayhem: report posted');
-ok(kv.get('games') === gamesBefore && !posted.some(p => p.url.endsWith('/messages/102')), 'mayhem: no history, leaderboard untouched');
+ok(kv.get('games') === gamesBefore && !posted.some(p => p.url.endsWith('/messages/100')), 'mayhem: no history, leaderboard untouched');
 ok(JSON.parse(kv.get('post')).gameId === 'EUW1_2' && /Weakest/.test(V.breakdown(mayhem).content) && !V.breakdown(mayhem).content.includes('?)'), 'mayhem: breakdown without roles');
 await call(post);   // the Rift game back as the last post for the checks below
 
@@ -92,7 +104,7 @@ ok(S.tilt([...hist, ...[1, 2, 3].map(i => ({ id: 'l' + i, t: now + i, win: false
 kv.set('games', JSON.stringify(hist));
 posted.length = 0;
 await call({ type: 'init', aliases: [['Rex', 'Milo']] });
-const merged = JSON.stringify(posted.find(p => p.url.endsWith('/messages/102')).body);
+const merged = JSON.stringify(posted.find(p => p.url.endsWith('/messages/100')).body);
 ok(merged.includes('**Rex**') && !merged.includes('**Milo**') && merged.includes('40 games'), 'same-person accounts merge on the leaderboard');
 await call({ type: 'init', aliases: [] });
 
