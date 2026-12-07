@@ -22,13 +22,15 @@ export async function api(env, method, path, body) {
 
 export const b64ToBytes = (b64) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
 
-// A message body: JSON, or multipart with one PNG (`image`: base64, shown by the message as attachment://<filename>).
-// Without an image, `attachments: []` removes an old one, so a message never keeps a stale picture.
+// A message body: JSON, or multipart with PNGs (shown by the message as attachment://<filename>). `image`: one PNG as base64
+// (named `filename`), or several as [[base64, filename], ...]. Without an image, `attachments: []` removes old ones, so a
+// message never keeps a stale picture.
 export function body(message, image, filename) {
-    if (!image) return { ...message, attachments: [] };
+    const files = Array.isArray(image) ? image.filter(f => f && f[0]) : image ? [[image, filename]] : [];
+    if (!files.length) return { ...message, attachments: [] };
     const form = new FormData();
-    form.append('payload_json', JSON.stringify({ ...message, attachments: [{ id: 0, filename }] }));
-    form.append('files[0]', new Blob([b64ToBytes(image)], { type: 'image/png' }), filename);
+    form.append('payload_json', JSON.stringify({ ...message, attachments: files.map(([, name], id) => ({ id, filename: name })) }));
+    files.forEach(([b64, name], i) => form.append(`files[${i}]`, new Blob([b64ToBytes(b64)], { type: 'image/png' }), name));
     return form;
 }
 

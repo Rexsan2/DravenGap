@@ -1,7 +1,7 @@
 // desktop-app/discord-feed.js
 // Discord bot feed (renderer side). Builds the events the bot server turns into messages (discord-main.js sends them):
 //  - draft:      your champion select, every 2 s while it changes (DD.discordDraftData: top 4 picks per open lane, top 4 bans;
-//                once all 10 are picked, the Draft Analysis tab's verdict, lanes and matchup grid, drawn under the teams)
+//                once all 10 are picked, the Draft Analysis tab's verdict + lanes and matchup grid as two more pictures: ev.extra)
 //  - draft_end:  champion select ended without a game (dodge)
 //  - postmatch:  your finished game (profile:update after the game is downloaded): DD Scores of your team, the stat behind each
 //                squad player's weakest part, and a build check per squad player (DD.discordBuildCheck)
@@ -82,7 +82,9 @@
         lastSig = sig;
         draftGame = d.gameId;
         ev.endsAt = Number.isFinite(t.adjustedTimeLeftInPhase) && t.adjustedTimeLeftInPhase > 0 ? Date.now() + t.adjustedTimeLeftInPhase : null;
-        ev.image = await draw(ev.analysis ? Cards.draftAnalysis(ev) : Cards.draftStrip(ev));
+        ev.image = await draw(Cards.draftStrip(ev));
+        // a full draft: the Draft Analysis as two more pictures under the strip (separate landscape pictures stay readable in Discord)
+        if (ev.analysis) { ev.extra = []; for (const html of Cards.draftAnalysis(ev)) ev.extra.push(await draw(html)); }
         if (sig !== lastSig) return;   // champion select moved on while drawing: the next tick sends the newer one
         await send(ev);
     }

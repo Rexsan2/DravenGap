@@ -49,6 +49,13 @@ ok(r.status === 200 && d.url.endsWith('/messages/102') && d.file && d.body.attac
 const dtext = JSON.stringify(d.body);
 ok(/Sam is picking/.test(dtext) && /<t:\d+:R>/.test(dtext) && dtext.includes('attachment://game.png'), 'countdown line and the strip');
 ok(!JSON.parse(kv.get('draft')).image, 'the image is not stored with the draft');
+// a full draft: the strip plus the Draft Analysis pictures, each in its own gallery (full width)
+posted.length = 0;
+await call({ type: 'draft', gameId: 7, phase: 'Locked in', image: PNG, extra: [PNG, PNG] });
+const full = posted.find(p => p.method === 'PATCH'), ftext = JSON.stringify(full.body);
+ok(full.body.attachments.map(a => a.filename).join() === 'game.png,analysis1.png,analysis2.png' && ['game', 'analysis1', 'analysis2'].every(f => ftext.includes(`attachment://${f}.png`))
+    && full.body.components[0].components.filter(c => c.type === 12).length === 3, 'full draft: strip + two analysis pictures, three galleries');
+ok(!JSON.parse(kv.get('draft')).extra, 'the analysis pictures are not stored with the draft');
 posted.length = 0;
 ok((await call({ type: 'draft', gameId: 8, phase: 'Ban phase', ally: [{ role: 'TOP', champ: 'Aatrox' }], enemy: [], open: {}, bans: [] })).status === 200 && posted[0].body.attachments.length === 0, 'draft without an image: text only');
 

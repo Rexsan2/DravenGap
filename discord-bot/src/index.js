@@ -5,7 +5,8 @@
 //   init { aliases? }                  post the three messages (or re-post deleted ones), top to bottom: leaderboard, Build Check,
 //                                      draft / report (re-posted in that order when they are not); aliases: same-person groups
 //   emojis                             upload missing champion emojis (20 a call; answers { added, missing })
-//   draft { ..., image? }              the live draft (image: the team strip, PNG base64)
+//   draft { ..., image?, extra? }      the live draft (image: the team strip, PNG base64; extra: a full draft's Draft Analysis
+//                                      pictures, shown under the strip)
 //   draft_end { gameId }               champion select ended without a game
 //   postmatch { ...game }              store the game, post the report and the leaderboard; answers { builds } (notes for the card)
 //                                      mode 'mayhem' (ARAM Mayhem): the report only; the game stays out of the history (leaderboard)
@@ -90,10 +91,13 @@ async function onEvent(env, ev) {
         }
         case 'emojis': return await syncEmojis(env);
         case 'draft': {
-            const { image, ...rest } = ev;
-            if (ev.preview) { await upsert(env, 'preview', V.draft(ev, await helpers(env), !!image), image, 'game.png'); return {}; }   // a sample, in its own message
+            const { image, extra, ...rest } = ev;
+            // the team strip, then (a full draft) the Draft Analysis pictures: analysis1.png, analysis2.png
+            const files = image ? [[image, 'game.png'], ...(Array.isArray(extra) ? extra : []).filter(Boolean).slice(0, 4).map((x, i) => [x, `analysis${i + 1}.png`])] : null;
+            const msg = V.draft(ev, await helpers(env), !!image, files ? files.length - 1 : 0);
+            if (ev.preview) { await upsert(env, 'preview', msg, files); return {}; }   // a sample, in its own message
             await putJson(env, 'draft', rest);
-            await upsert(env, 'game', V.draft(ev, await helpers(env), !!image), image, 'game.png');
+            await upsert(env, 'game', msg, files);
             return {};
         }
         case 'draft_end': {

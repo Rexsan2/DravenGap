@@ -70,8 +70,9 @@ body{font-family:"Segoe UI",Inter,system-ui,sans-serif;color:${C.text};font-size
             ${banned ? `<div class="row" style="margin-top:12px;gap:5px"><span class="h" style="margin:0 6px 0 0">Bans</span>${banned}</div>` : ''}`;
     }
 
-    // ------------------------------------------------------------------ full draft: the team strip + the Draft Analysis tab
-    // ev.analysis (index.html discordDraftAnalysis): verdict, lanes, the 5x5 adjusted matchup grid; values are win-rate fractions
+    // ------------------------------------------------------------------ full draft: the Draft Analysis tab (under the team strip)
+    // ev.analysis (index.html discordDraftAnalysis): verdict, lanes, the 5x5 adjusted matchup grid; values are win-rate fractions.
+    // Returns two pages: [verdict + lanes, matchup grid].
     function draftAnalysis(ev) {
         const a = ev.analysis;
         const G = '#4ade80', N = '#f87171';
@@ -99,7 +100,7 @@ body{font-family:"Segoe UI",Inter,system-ui,sans-serif;color:${C.text};font-size
                 <span style="width:12px;color:${c};font-weight:700">${has && v >= 0.0005 ? '←' : ''}</span>
                 <span style="min-width:46px;text-align:center;font-weight:700;font-size:14px;color:${c};border-radius:6px;padding:2px 6px;background:${has && Math.abs(v) >= 0.0005 ? (v > 0 ? '#1f3d2b' : '#4a2328') : 'transparent'}">${has ? sgn(v) : '·'}</span>
                 <span style="width:12px;color:${c};font-weight:700">${has && v <= -0.0005 ? '→' : ''}</span></div>`;
-            return `<div class="box row" style="padding:7px 10px;gap:6px">${who(l.left, false)}${box}${who(l.right, true)}</div>`;
+            return `<div class="box row" style="padding:5px 10px;gap:6px">${who(l.left, false)}${box}${who(l.right, true)}</div>`;
         }).join('');
         // the grid: your picks down, theirs across (points for your team, sample-size adjusted; the diagonal is head-to-head)
         const al = ev.ally, en = ev.enemy;
@@ -118,11 +119,13 @@ body{font-family:"Segoe UI",Inter,system-ui,sans-serif;color:${C.text};font-size
             <style>.card td{height:24px;border-radius:4px}</style>`;
         const sy = a.synergy;
         const syLine = sy ? `<div class="m" style="font-size:12px;margin-top:6px">Enemy matchups <b style="color:${col(total)}">${sgn(total)}</b> · synergy: you <b style="color:${col(sy.left)}">${sgn(sy.left)}</b> (${sy.leftPairs} pairs), them <b style="color:${col(sy.right)}">${sgn(sy.right)}</b> (${sy.rightPairs} pairs) → net for you <b style="color:${col(total + sy.left - sy.right)}">${sgn(total + sy.left - sy.right)}</b> pts</div>` : '';
-        return page(C.blue, `${stripBody(ev)}
-            <div class="sep"></div><p class="h">Draft analysis</p>${verdict}
-            <div style="display:flex;flex-direction:column;gap:5px;margin-top:8px">${lanes}</div>
-            <div class="sep"></div><p class="h">Every enemy matchup <span style="text-transform:none;font-weight:500;letter-spacing:0">(points for your team, adjusted for sample size)</span></p>${grid}${syLine}
-            <div class="d" style="font-size:11px;margin-top:10px">WR = base win rate · Δ = raw matchups + synergy · Exp = vs an average line-up (green: above the role average) · ${esc(ev.data || '')}</div>`);
+        // two landscape pictures, not one tall one: Discord caps a picture's height, so a tall card is shown tiny
+        return [
+            page(C.blue, `${verdict}<div style="display:flex;flex-direction:column;gap:4px;margin-top:8px">${lanes}</div>
+                <div class="d" style="font-size:11px;margin-top:8px">WR = base win rate · Δ = raw matchups + synergy · Exp = vs an average line-up (green: above the role average)</div>`),
+            page(C.blue, `<p class="h">Every enemy matchup <span style="text-transform:none;font-weight:500;letter-spacing:0">(points for your team, adjusted for sample size)</span></p>${grid}${syLine}
+                <div class="d" style="font-size:11px;margin-top:8px">Outlined: head-to-head lane · ${esc(ev.data || '')}</div>`)
+        ];
     }
 
     // ------------------------------------------------------------------ post-match

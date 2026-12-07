@@ -1,6 +1,7 @@
 // The bot's messages, in Discord's component layout (a coloured panel of text blocks, champion thumbnails, an image, buttons).
 // Champion icons are the bot's own emojis (champs.js): h.e(name) inline, h.url(name) as a thumbnail.
-// The app draws two pictures: the draft's team strip (game.png) and the Build Check card (builds.png).
+// The app draws the pictures: the draft's team strip (game.png; a full draft adds analysis1.png, analysis2.png) and the
+// Build Check card (builds.png).
 import * as R from './roast.js';
 import * as S from './stats.js';
 
@@ -39,7 +40,8 @@ export function draftLine(ev) {
     return `**${esc(ev.phase || 'Champion select')}**${ends}`;
 }
 
-export function draft(ev, h, hasImage) {
+// extra: how many Draft Analysis pictures follow the strip (analysis1.png ...), each in its own gallery so it is shown full width
+export function draft(ev, h, hasImage, extra = 0) {
     const who = r => (ev.ally.find(a => a.role === r) || {}).who || '';
     const roles = Object.keys(ev.open || {}).filter(r => (ev.open[r] || []).length);
     const picks = roles.map(r => {
@@ -53,6 +55,7 @@ export function draft(ev, h, hasImage) {
     return panel(COLOR.blue, [
         text(`### Champ Select · ${esc(ev.queue)}\n${draftLine(ev)}\n-# ${esc(ev.me)} (${ROLE_NAME[ev.myRole] || ''})${ev.squad && ev.squad.length ? ' with ' + ev.squad.map(esc).join(', ') : ''} · ${esc(ev.phase)}`),
         hasImage ? gallery('game.png') : teams,
+        ...Array.from({ length: extra }, (_, i) => gallery(`analysis${i + 1}.png`)),
         roles.length && sep(), roles.length && text(picks),
         bans && sep(), bans && text(`**Ban next**\n${bans}`),
         text(`-# Win rate vs the role average · ${esc(ev.data || '')}`)
