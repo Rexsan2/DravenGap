@@ -3087,6 +3087,12 @@
                 }
                 return patch;
             }
+            // A current-patch snapshot saved without dataPatch (the run did not say): what the metadata says now, else null
+            function savedDataPatch(store, entry) {
+                if (store !== 'archive' || !entry || entry.patch !== currentPatchLabel()) return null;
+                const dp = snapshotDataPatch(entry.patch, entry.rank);
+                return dp && dp !== entry.patch ? dp : null;
+            }
             // Combined periods must not pool two snapshots of the same games (maths audit T8): among parts holding the same data patch,
             // keep the one with the most games and leave the others out. Returns { keep: [labels], dropped: [{ patch, dataPatch }] }.
             function dedupeDataPatches(patches, rank) {
@@ -3740,7 +3746,7 @@
                     return {
                         statsList, matchups, cols, totalGames: entry.totalGames || 0,
                         info: { source: 'saved', patch: entry.patch, savedAt: entry.last_updated_utc, offline, scraped: entry.source === 'scraped',
-                                dataPatch: entry.dataPatch || null, patchEnded: entry.patchEnded, failedRoles: entry.failedRoles || 0 }
+                                dataPatch: entry.dataPatch || savedDataPatch(store, entry), patchEnded: entry.patchEnded, failedRoles: entry.failedRoles || 0 }
                     };
                 };
 
@@ -4303,7 +4309,7 @@
                     const sum = l => l.reduce((s, e) => s + e.bytes, 0);
                     const est = (navigator.storage && navigator.storage.estimate) ? await navigator.storage.estimate() : null;
                     const rows = arch.sort((a, b) => comparePatchLabels(b.patch, a.patch) || a.rank.localeCompare(b.rank))
-                        .map(e => `<li>Patch ${e.patch} / ${RANKS[e.rank] || e.rank}: ${formatBytes(e.bytes)}, ${e.totalGames.toLocaleString()} games, snapshot ${formatTimeAgo(parseRunDate(e.last_updated_utc))}${e.partial ? ' · partial (some champion-roles failed: Download more history offers it again)' : ''}</li>`).join('');
+                        .map(e => `<li>Patch ${e.patch}${(dp => dp && dp !== e.patch ? ` (holds ${dp} data: LoLalytics had no ${e.patch} games yet)` : '')(e.dataPatch || savedDataPatch('archive', e))} / ${RANKS[e.rank] || e.rank}: ${formatBytes(e.bytes)}, ${e.totalGames.toLocaleString()} games, snapshot ${formatTimeAgo(parseRunDate(e.last_updated_utc))}${e.partial ? ' · partial (some champion-roles failed: Download more history offers it again)' : ''}</li>`).join('');
                     storageBody.innerHTML =
                         `<p><strong>Patch archive:</strong> ${arch.length} snapshot${arch.length === 1 ? '' : 's'}, ${formatBytes(sum(arch))}. Each patch you load is kept (the latest snapshot per patch and rank) so you can pick past patches or combine several. It is never deleted automatically.</p>` +
                         (rows ? `<ul>${rows}</ul>` : '') +
@@ -4746,6 +4752,23 @@
             // --- END: Download more history ---
 
             // Fresh metadata.json (cache-busted: R2 may sit behind a CDN); falls back to the copy saved by the last successful start
+            // The bucket labels a run with Riot's newest patch (metadata.patch), but when LoLalytics has no games for that patch yet the
+            // scraper saves the previous patch's data under it. It is meant to say so in data_patch_by_dataset (maths audit T8), but
+            // some runs leave that out (2026-12-09: "16.24.1" holding 16.23's games). Then ask LoLalytics which patch it has (one page,
+            // cached an hour; at most 5 s) and, when that is older than the label, fill data_patch_by_dataset in from it, so the label
+            // says "16.23 data", the snapshot is saved with dataPatch, and combined periods / trends don't count 16.23 twice.
+            async function withDataPatch(meta) {
+                const has = meta && meta.data_patch_by_dataset && Object.keys(meta.data_patch_by_dataset).length;
+                if (!meta || !meta.patch || has || !window.electronAPI || !window.electronAPI.scrapeLatestPatch) return meta;
+                const label = String(meta.patch).split('.').slice(0, 2).join('.');
+                const lola = await Promise.race([window.electronAPI.scrapeLatestPatch().catch(() => null), new Promise(r => setTimeout(() => r(null), 5000))]);
+                if (!lola || !/^\d+\.\d+$/.test(lola) || comparePatchLabels(lola, label) >= 0) return meta;
+                const dp = {};
+                for (const k of Object.keys(meta.total_games_by_dataset || {})) if (k.startsWith('patch_')) dp[k] = lola;
+                console.warn(`Data: the bucket says patch ${label}, but LoLalytics only has ${lola}: treating the patch data as ${lola}'s games.`);
+                return { ...meta, data_patch_by_dataset: dp, data_patch_source: 'lolalytics' };
+            }
+
             async function loadMetadata() {
                 try {
                     const response = await fetch(`${R2_PUBLIC_URL}/metadata.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -5105,7 +5128,7 @@
                 freshnessDdragon().catch(() => {});
                 // (a) R2: adopt a newer metadata.json
                 let remote = null;
-                if (Date.now() - fresh.metaAt > FRESH_META_REUSE_MS) remote = await fetchRemoteMetadata();
+                if (Date.now() - fresh.metaAt > FRESH_META_REUSE_MS) remote = await withDataPatch(await fetchRemoteMetadata());
                 let patchChanged = false;
                 if (remote) {
                     const newer = !metadata.last_updated_utc || parseRunDate(remote.last_updated_utc) > parseRunDate(metadata.last_updated_utc);
@@ -5267,7 +5290,7 @@
                             (n, total) => { loadingMessage.textContent = `Unpacking saved data (${n} of ${total})...`; });
                     } catch (e) { console.warn('Packed data not imported:', e.message); }
 
-                    metadata = await loadMetadata();
+                    metadata = await withDataPatch(await loadMetadata());
                     if (window.DDPatchNotes) DDPatchNotes.load(currentPatchLabel()); // in the background
                     fresh.metaAt = offlineMode ? 0 : Date.now();
                     await refreshArchiveIndex();
