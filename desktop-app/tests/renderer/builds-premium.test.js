@@ -43,7 +43,12 @@ const overview = (games) => { const r = clone(ahri); r.games = games; delete r.i
         const shown = await h.waitFor(`!!document.querySelector('#builds-body .builds-table')`, 20000);
         const b = await h.ev(`({ note: document.querySelector('#builds-body .builds-note').textContent, chip: (document.querySelector('#builds-body .dg-prov') || {}).textContent })`);
         R.ok('premium: "Last 30 days" is one Coachless request for 16.20+2', shown && champCalls.length === 1 && champCalls[0].patch === '16.20+2', champCalls);
-        R.ok('rune detail loads without a click: one detail request for the pooled 16.20+2', await (async () => { for (let i = 0; i < 100 && !detailCalls.length; i++) await h.sleep(50); await h.sleep(300); return detailCalls.length === 1 && detailCalls[0].patch === '16.20+2' && detailCalls[0].champion === 'Ahri'; })(), detailCalls);
+        // One full detail download for the pooled 16.20+2. This stub's detail has no keystone rune detail at all, so the recommended
+        // keystone's own rune detail is asked for once more (runesOnly, 2026-12-12); real Coachless detail already holds the top keystones.
+        R.ok('rune detail loads without a click: one detail request for the pooled 16.20+2', await (async () => { for (let i = 0; i < 100 && !detailCalls.length; i++) await h.sleep(50); await h.sleep(600);
+            const full = detailCalls.filter(c => !c.runesOnly), ks = detailCalls.filter(c => c.runesOnly);
+            return full.length === 1 && ks.length <= 1 && detailCalls.every(c => c.patch === '16.20+2' && c.champion === 'Ahri') && ks.every(c => (c.wantKeystones || []).length === 1); })(),
+            detailCalls.map(c => ({ patch: c.patch, champion: c.champion, runesOnly: !!c.runesOnly, wantKeystones: c.wantKeystones })));
         R.ok('premium: provenance says pooled by Coachless over 16.18–16.20', /Patches 16\.18–16\.20 \(pooled by Coachless, last 30 days\)/.test(b.note) && /30,000 games/.test(b.note), b.note.slice(0, 200));
 
         // ---- Settings > Data: sign-in state and the premium download ----
