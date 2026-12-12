@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.4.0 (2026-12-12): Discord bot, teammates' pools, DD Score v5
+
+**After updating:** your saved games are rescored once with the new DD Score (the champion model rebuilds about 20 seconds after start).
+
+### Discord bot (optional; Settings › Discord bot)
+
+- A Discord bot for your squad: the live draft in your channel (Draft Analysis pictures once all 10 champions are picked), a post-match report with each player's DD Score and roasts, a Build Check of your items and runes, and a squad leaderboard (this week / season).
+- Post-match reports for ARAM Mayhem games too. The settings say why a game was not posted, and **Post my last game** posts it by hand.
+- **Same person:** several accounts of one friend count as one player.
+- **/champs** in Discord: each player picks the champions DravenGap should suggest for them (autocomplete).
+
+### Draft
+
+- **Teammates' pools:** a known teammate's lane suggests only champions they play: 5+ games in that lane in your saved games, plus the champions typed in Settings › Teammates' champions or picked with /champs.
+- Profile › **Load last season** downloads older games (for the pools and Duo).
+
+### DD Score
+
+- Supports get credit for **healing and shielding teammates** and for **crowd control** (all roles a little), compared with what their champion usually does, so a Pyke isn't marked down for not healing.
+- A deathless KDA counts only as far as the player was in the fights (kill participation and damage). KDA is now (kills + 0.8 × assists + 2) / (deaths + 2).
+- Every part is compared with what that kind of champion usually does in the whole game, not only with the lane opponent.
+- The best player of a game now averages 9.5 and the worst 2.3, like op.gg's OP Score by place (was 9.2 and 2.0). On 28 games with op.gg scores, 25 are within one place of op.gg's (was 18).
+- Every role has the same average place (5.5 of 10) in each queue: solo, flex, Ranked 5s and normals. Damage absorbed no longer counts for Bot.
+- New Master+ baselines (2,000 EUW games, patches 16.23–16.24).
+- Ranked 5s games (queue 710) count as Summoner's Rift games.
+
+### Builds
+
+- The recommended and imported runes take the highest-WPA keystone among choices with 3%+ pick, or 1%+ with 1,000+ games (e.g. Zeri Bot: Conqueror instead of Lethal Tempo).
+- The rune tree pools the newest 3 patches of the period instead of showing only the newest one, and rune details load for the keystone you pick.
+
+### Fixes
+
+- The Discord post-match report could be skipped when your profile downloaded the finished game first (it opens at the end of a game).
+- Data: "Patch 16.24" is labelled as holding 16.23's games while the data source still has only 16.23.
+
 ## 1.3.2 (2026-12-05): suggestions for every role
 
 - The draft's Recommendations list now shows picks for every open role of your team by default, without choosing a slot first. Each row is tagged with its role, and clicking a row places the champion in that role's slot.
