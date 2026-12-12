@@ -111,13 +111,14 @@ function createRunner({ scraper, resumeDir, send, isBlocked }) {
 
     // On-demand detail for one champion-role (components, boot slots, rune detail). Runs alongside a bulk download;
     // the scraper's process-wide limiter keeps the total load capped.
-    async function fetchDetail({ patch, champion, championKey, role, keystones }) {
+    // wantKeystones / runesOnly: see scrapeChampionRoleDetail (rune detail of a rarely played keystone the renderer recommends).
+    async function fetchDetail({ patch, champion, championKey, role, keystones, wantKeystones, runesOnly }) {
         const fn = scraper.scrapeDetailOnDemand || scraper.scrapeChampionRoleDetail;
         if (!fn) return { ok: false, error: 'Detail download is not available.' };
         const t0 = Date.now();
         try {
-            const detail = await fn({ patch, champion, championKey, role, keystones });
-            console.info(`Coachless detail ${champion}|${role} ${patch}: ${detail && detail.requests} requests in ${Date.now() - t0} ms`);
+            const detail = await fn({ patch, champion, championKey, role, keystones, wantKeystones, runesOnly: !!runesOnly });
+            console.info(`Coachless ${runesOnly ? 'keystone ' + (wantKeystones || []).join(',') + ' ' : ''}detail ${champion}|${role} ${patch}: ${detail && detail.requests} requests in ${Date.now() - t0} ms`);
             return { ok: true, detail };
         } catch (e) {
             return { ok: false, code: e.code || null, error: e.message, retryAt: e.retryAt || null };

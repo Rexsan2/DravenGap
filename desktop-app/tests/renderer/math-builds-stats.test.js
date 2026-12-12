@@ -41,7 +41,7 @@ const base = JSON.parse(fixture('data/coachless_builds_16.18.json'));
             const ahri = ds.champions['Ahri|MIDDLE'], det = ahri.runes.byKeystone[8112], row = det.secondarySubRunes[8200].rowOnes;
             const rare = row.find(r => r.id === 8275);
             res.rune = { raw: rare.wpa, withRow: M.bvPP(rare, 'runes', rare.games, row).mean, flat: M.bvPP(rare, 'runes', rare.games).mean, rowMean: M.bvPriors(row, 'runes').at(0.5).mu };
-            // every chosen secondary rune holds 3%+ of its tree's games (when a candidate does)
+            // every chosen secondary rune holds 3%+ of its tree's games, or 1%+ with 1,000+ games (when a candidate does)
             const picks = [];
             for (const [key, rec] of Object.entries(ds.champions)) {
                 if (!rec.runes) continue;
@@ -51,7 +51,7 @@ const base = JSON.parse(fixture('data/coachless_builds_16.18.json'));
                     const trees = rec.runes.byKeystone[id].secondarySubRunes[rp.secTree], tg = M.bvTreeGames(trees);
                     const chosen = rp.page.selectedPerkIds.slice(4, 6);
                     const games = chosen.map(c => { for (const g of Object.values(trees)) { const r = g.find(x => Number(x.id) === c); if (r) return r.games; } return 0; });
-                    picks.push({ key, id, tg, shares: games.map(g => g / tg) });
+                    picks.push({ key, id, tg, games, shares: games.map(g => g / tg) });
                 }
             }
             res.picks = picks;
@@ -83,7 +83,7 @@ const base = JSON.parse(fixture('data/coachless_builds_16.18.json'));
         R.ok('B2: priors differ between tables on the fixture, and rare rows whose bin mean is negative move down', out.muSpread[0] < 0 && out.muSpread[1] > 0 && out.nRare > 0 && out.rareShift < 0, { spread: out.muSpread, shift: out.rareShift, n: out.nRare });
         R.ok('B2: rows at PP >= 90% mostly stay >= 90%', out.old90 > 20 && out.kept90 / out.old90 >= 0.8, { old: out.old90, kept: out.kept90 });
         R.ok('B3: a rune is shrunk toward its row mean, not toward 0', out.rune.rowMean < 0 && Math.abs(out.rune.withRow - out.rune.rowMean) < Math.abs(out.rune.flat - out.rune.rowMean) + 1e-9 && out.rune.withRow < out.rune.flat, out.rune);
-        R.ok('B3: chosen secondary runes hold 3%+ of the tree\'s games', out.picks.length > 0 && out.picks.every(p => p.shares.every(s => s >= 0.03)), out.picks.slice(0, 4));
+        R.ok('B3: chosen secondary runes hold 3%+ of the tree\'s games (or 1%+ with 1,000+ games)', out.picks.length > 0 && out.picks.every(p => p.shares.every((s, i) => s >= 0.03 || (s >= 0.01 && p.games[i] >= 1000))), out.picks.slice(0, 4));
         R.ok('B4: with labels the term is tau²(1 − 2u_c + Σu²) = tau²(1 − 1/k) for k equal patches, not the old tau²/k (which fell toward 0 as patches were added)',
             out.between.every(b => b.tau2 > 0 && Math.abs(b.got - b.expect) < 1e-12 + b.expect * 1e-6) && out.between[3].got > out.between[3].old * 5, out.between);
         R.ok('B4: without labels the "next games" form is at least as large as with them', out.noLabel >= out.between[2].got * 0.99, { noLabel: out.noLabel, with: out.between[2].got });

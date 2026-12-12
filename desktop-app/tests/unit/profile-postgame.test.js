@@ -69,6 +69,22 @@ console.log('converter ok');
     ok(pushes.filter(p => p[1] && p[1].owner).length === after, 'it stops once the game that ended is in the list');
     console.log('ranked refresh ok');
 
+    // ---- ranked game 9002, downloaded first by another request: "Follow my game" opens your profile as the game ends, and its match
+    // list loads the new game. The post-game refresh then adds nothing, and must still send the owner's update (the Discord report and
+    // the post-game toast wait for it; 2026-12-12 the report never came).
+    phase = 'Lobby'; await sleep(150);
+    game = { id: 9002, q: 420 }; phase = 'InProgress'; await sleep(350);
+    pushes.length = 0; S.state.newer = ['EUW1_9002', 'EUW1_9001'];
+    const first = await handlers['profile:matches']({}, { puuid, platform: 'EUW1', group: 'all', refresh: true });
+    ok(first.ok && first.matches.some(m => m.id === 'EUW1_9002'), 'the profile view loaded the new game first');
+    ok(!pushes.some(p => p[1] && p[1].owner), 'that load is not the owner update');
+    phase = 'EndOfGame'; await sleep(150); phase = 'None';
+    await waitFor(() => pushes.some(p => p[1] && p[1].owner && p[1].ids && p[1].ids.includes('EUW1_9002')), 4000);
+    ok(true, 'the owner update still comes for a game another request downloaded first');
+    await sleep(900);
+    ok(pushes.filter(p => p[1] && p[1].owner && p[1].ids && p[1].ids.includes('EUW1_9002')).length === 1, 'once');
+    console.log('game loaded first by the profile ok');
+
     // ---- ARAM Mayhem game 7777: no Riot request; read from the client (after it has written the game), merged into the list
     phase = 'Lobby'; await sleep(150);
     game = { id: 7777, q: 2400 }; phase = 'InProgress'; await sleep(350);

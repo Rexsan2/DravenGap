@@ -51,6 +51,25 @@ Open **Settings > Automation > Discord bot**:
 2. Paste the URL from section 2 (without `/interactions`) and your `APP_SECRET`.
 3. Click **Save and test**. The bot posts its three messages and pins the leaderboard.
 
+## 5. /champs (champions DravenGap suggests for each player)
+
+After you deploy and click **Save and test** in DravenGap, the bot adds a `/champs` command to your server. Champion names autocomplete as you type.
+
+- `/champs iam player:<your League name>`: tells the bot who you are. You do this once.
+- `/champs add champion:<name> [champion2 … champion5]`: adds champions to your list. Short names like `morg` work too.
+- `/champs remove champion:<name>`: takes a champion off your list. It only suggests champions already on the list.
+- `/champs list`: shows your list. `/champs clear`: empties it.
+- Add `player:<name>` to any of these to see or edit someone else's list.
+
+The bot's answers are only visible to the person who typed the command.
+
+DravenGap reads the lists at start-up and at each champion select.
+
+- **A teammate's list:** in champion select, their lane suggests only those champions, plus any with 5+ games in that lane with you. This applies to the draft list and the bot's best picks.
+- **Your own list:** it joins **My pool**.
+
+If `/champs` doesn't appear, the bot was added without commands. Open the OAuth2 URL Generator again, tick the `bot` and `applications.commands` scopes, and open the new link.
+
 ## Notes
 
 - **Your squad** is everyone on DravenGap's Played With tab with at least 5 games together with you. Only squad players are roasted and appear on the leaderboard.

@@ -1130,7 +1130,7 @@
                     </li>
                     <li>On a row: <strong>why</strong> opens the breakdown (champion strength, every pairing with how much of it is kept, the draft effect, blind-pick risk, you) and a link to the champion's page. <strong>⚔</strong> opens its builds against your lane opponent. <strong>⚠</strong> means a common counter costs 3+ points while your lane opponent is still unknown.</li>
                     <li><strong>Details</strong> adds Rank, the raw Total Δ with its Lane / Ally / Enemy split, and Role Freq. Click any header to sort.</li>
-                    <li><strong>Filters</strong>: Min Base WR %, Min Role Freq %, Min Games and the search box. The search is for finding one champion: it clears itself when you pick from the list or choose another slot, and if it hides every row the list says so (with <strong>Clear search</strong>). No slot chosen (the default, and after a reset)? The list covers every open role of your team; SUGGEST under a slot narrows it, SUGGEST again widens it back. <strong>Favorites</strong> shows only starred champions (right-click a champion in the grid). <strong>My pool</strong> keeps only champions you play (3+ games in your history or 20,000+ mastery). <strong>Hovers</strong> counts champions teammates are only hovering.</li>
+                    <li><strong>Filters</strong>: Min Base WR %, Min Role Freq %, Min Games and the search box. The search is for finding one champion: it clears itself when you pick from the list or choose another slot, and if it hides every row the list says so (with <strong>Clear search</strong>). No slot chosen (the default, and after a reset)? The list covers every open role of your team; SUGGEST under a slot narrows it, SUGGEST again widens it back. <strong>Favorites</strong> shows only starred champions (right-click a champion in the grid). <strong>My pool</strong> keeps only champions you play (3+ games in your history or 20,000+ mastery, plus your <code>/champs</code> list in Discord). <strong>Teammates' pools</strong> (on by default): in champion select, the lane of a teammate you have played with lists only champions they played there 5+ times in all your saved games together, plus the ones you typed for them in Settings › <strong>Teammates' champions</strong> and their own <code>/champs</code> list in Discord (none: every champion; Profile › <strong>Load last season</strong> adds older games); the Discord bot's best picks do the same. Strangers get every champion. <strong>Hovers</strong> counts champions teammates are only hovering.</li>
                     <li><strong>Borrow strength from broader data</strong> (on by default): matchups with few games lean on a bigger dataset instead of on zero.</li>
                     <li>In champion select both teams are shown <strong>in pick order</strong> (#1 picks first; you are outlined in yellow). Each slot's tag is the lane the model uses: on your team that is the lane of the player who picked the champion, on the enemy team it is a guess from how often each champion is played in each role. Move a pick to correct it.</li>
                     <li><strong>Moving picks</strong>: click a filled slot, then another slot of the same team, to swap them. A swap <strong>locks</strong> both slots (🔒) so Live Tracking keeps your order instead of guessing roles again; click the 🔒 to hand a slot back to the automatic guess. A new game clears the locks.</li>
@@ -1166,7 +1166,7 @@
                     <li><strong>Send to client</strong>: save the rune page (it follows the keystone you selected), set the summoner spells (Flash stays on the key you use) or save an item set for the shop. DravenGap reuses its own rune page; when every page is used it asks before replacing your current one, and it never deletes your pages.</li>
                     <li><strong>Your build vs the data</strong>: when you have 3+ games on the champion and role saved in Profile, the items you usually finish with are compared with the tables. A swap is suggested only with strong evidence (PP ≥ 90%, +0.5 WPA or more, 1,000+ buys).</li>
                     <li>Data is downloaded only when you ask, one champion and role at a time, and saved on this PC. "Show low pick rate" and "Show low occurrence" hide or dim rarely used rows.</li>
-                    <li><strong>Patches</strong>: Builds follows the draft's Time Period. <strong>Last 30 Days</strong> pools the patches released in those 30 days (for example "Patches 16.19–16.20, pooled, last 30 days"). An item whose result differs between the pooled patches gets a lower PP. Matchup (<strong>vs</strong>) builds and rune details are saved on this PC too, so they are not downloaded again. An empty matchup answer is asked for again after 24 hours. Settings › Data shows how many matchups are saved, with a Clear button.</li>
+                    <li><strong>Patches</strong>: Builds follows the draft's Time Period. <strong>Last 30 Days</strong> pools the patches released in those 30 days (for example "Patches 16.19–16.20, pooled, last 30 days"). An item whose result differs between the pooled patches gets a lower PP. The rune tree pools the period's newest 3 patches the same way. The recommended runes (and <strong>Send to client</strong>) take the best sample-adjusted WPA among choices taken in 3%+ of games, or in 1%+ with at least 1,000 games. Matchup (<strong>vs</strong>) builds and rune details are saved on this PC too, so they are not downloaded again. An empty matchup answer is asked for again after 24 hours. Settings › Data shows how many matchups are saved, with a Clear button.</li>
                 </ul>
             </details>
 
@@ -1375,9 +1375,16 @@
                             </label>
                             <div class="settings-row"><label for="discord-url-input">Bot URL</label><input type="text" id="discord-url-input" placeholder="https://dravengap-bot.yourname.workers.dev" spellcheck="false" style="flex:1"></div>
                             <div class="settings-row"><label for="discord-secret-input">Bot secret</label><input type="password" id="discord-secret-input" placeholder="the APP_SECRET you gave the bot" style="flex:1"></div>
-                            <div class="settings-row" title="Accounts that belong to one person (smurfs) are shown as one player. One person per line, names separated by commas; the first name is the one shown. Example: Miko, Miko Smurf, Miko Alt"><label for="discord-aliases-input">Same person</label><textarea id="discord-aliases-input" rows="3" placeholder="Shown name, smurf 1, smurf 2  (one person per line)" spellcheck="false" style="flex:1;resize:vertical"></textarea></div>
+                            <div class="settings-row" title="Accounts that belong to one person (smurfs) are shown as one player. One person per line, names separated by commas; the first name is the one shown. Example: Alex, Alex Smurf, Alex Alt"><label for="discord-aliases-input">Same person</label><textarea id="discord-aliases-input" rows="3" placeholder="Shown name, smurf 1, smurf 2  (one person per line)" spellcheck="false" style="flex:1;resize:vertical"></textarea></div>
                             <div class="settings-row"><button id="discord-test-btn">Save and test</button> <button id="discord-resend-btn" title="Posts the post-match report of your newest game again (Summoner's Rift or ARAM Mayhem), or says why it cannot">Post my last game</button></div>
                             <div id="discord-msg" class="settings-msg" aria-live="polite"></div>
+                        </section>
+
+                        <section class="settings-section">
+                            <h3>Teammates' champions</h3>
+                            <p class="settings-help">Friends can also keep their own list in Discord with <code>/champs add</code> (the bot's command; it autocompletes champion names, and <code>/champs iam</code> tells the bot who they are). Champions a friend plays, for <strong>Teammates' pools</strong> (draft suggestions and the Discord bot's best picks for their lane). Added to the champions they played 5+ times in that lane with you. One friend per line: their Riot name, a colon, then champions separated by commas (short names are fine: "morg").</p>
+                            <div class="settings-row"><textarea id="team-pools-input" rows="3" placeholder="Alex: Zilean, Renata, Karma, Nami, Morgana" spellcheck="false" style="flex:1;resize:vertical" title="One friend per line: Name: champion, champion, ...  Saved when you leave the box."></textarea></div>
+                            <div id="team-pools-input-note" class="settings-msg" aria-live="polite"></div>
                         </section>
 
                         <section class="settings-section">
@@ -1579,8 +1586,11 @@
                                 <label class="rec-pill-check" title="Show only starred champions (right-click a champion in the grid)">
                                     <input type="checkbox" id="favorites-only-toggle"> ★ Favorites
                                 </label>
-                                <label class="rec-pill-check" title="Only champions you play: 3+ games in your saved history (League client / Riot key) or 20,000+ mastery points.">
+                                <label class="rec-pill-check" title="Only champions you play: 3+ games in your saved history (League client / Riot key) or 20,000+ mastery points, plus your /champs list on Discord.">
                                     <input type="checkbox" id="my-pool-toggle"> My pool <span id="my-pool-note" class="pool-note"></span>
+                                </label>
+                                <label class="rec-pill-check" title="In champion select, a teammate you have played with gets only champions they play in their lane: the ones they played there 5+ times in your games together. Also for the Discord bot's best picks.">
+                                    <input type="checkbox" id="team-pools-toggle" checked> Teammates' pools <span id="team-pools-note" class="pool-note"></span>
                                 </label>
                                 <label class="rec-pill-check" title="Show the extra columns: Rank, the raw Total Δ, its Lane/Ally/Enemy split, and Role Freq.">
                                     <input type="checkbox" id="show-details-toggle"> Details
@@ -1744,6 +1754,9 @@
             const contextMenu = document.getElementById('context-menu');
             const favoritesOnlyToggle = document.getElementById('favorites-only-toggle');
             const myPoolToggle = document.getElementById('my-pool-toggle');
+            const teamPoolsToggle = document.getElementById('team-pools-toggle');
+            // a teammate's champions for that role of your team (DD.teamPools, teammate-pools.js), or null: no filter
+            const teamPoolFor = (side, role) => side === 'left' && role && teamPoolsToggle.checked && window.DD.teamPools ? window.DD.teamPools.forRole(role) : null;
             const considerHoversToggle = document.getElementById('consider-hovers-toggle');
             const recTabBtn = document.getElementById('rec-tab-btn');
             const analysisTabBtn = document.getElementById('analysis-tab-btn');
@@ -1788,6 +1801,7 @@
                 roleRate: '5',
                 favoritesOnly: false,
                 myPool: false,
+                teamPools: true,
                 minGames: '50',
                 considerHovers: true,
                 borrowStrength: true,
@@ -4018,6 +4032,24 @@
                 await dsPut('builds', { key: buildsDetailKey(patch, champion, role), patch, champion, role, detail, scrapedAt: new Date().toISOString() });
                 notifyBuildsUpdated(patch);
             }
+            // Rune detail of extra keystones (bvKeystoneDetailMissing) added to the patch's saved detail. The detail record keeps its
+            // date (bvDetailStale). Detail that came inside the patch's dataset (downloaded before the bulk/detail split) gets a detail
+            // record holding its keystones plus the new ones.
+            async function storeBuildsKeystoneDetail(patch, champion, role, byKeystone) {
+                const key = buildsDetailKey(patch, champion, role);
+                const old = await dsGet('builds', key);
+                if (old && old.detail) {
+                    const runes = Object.assign({}, old.detail.runes);
+                    runes.byKeystone = Object.assign({}, runes.byKeystone, byKeystone);
+                    await dsPut('builds', Object.assign({}, old, { detail: Object.assign({}, old.detail, { runes }) }));
+                } else {
+                    const ds = buildsDatasetCache.get(patch);
+                    const rec = ds && ds.champions && ds.champions[`${champion}|${role}`];
+                    const base = (rec && rec.runes && rec.runes.byKeystone) || {};
+                    await dsPut('builds', { key, patch, champion, role, detail: { runes: { byKeystone: Object.assign({}, base, byKeystone) } }, scrapedAt: (rec && rec.detailAt) || new Date().toISOString() });
+                }
+                notifyBuildsUpdated(patch);
+            }
             function notifyBuildsUpdated(patch) {
                 if (patch) { buildsDatasetCache.delete(patch); buildsDatasetGen.set(patch, (buildsDatasetGen.get(patch) || 0) + 1); }
                 else { buildsDatasetCache.clear(); for (const k of [...buildsDatasetGen.keys()]) buildsDatasetGen.set(k, buildsDatasetGen.get(k) + 1); }
@@ -4982,6 +5014,7 @@
                     roleRate: roleRateFilter.value,
                     favoritesOnly: favoritesOnlyToggle.checked,
                     myPool: myPoolToggle.checked,
+                    teamPools: teamPoolsToggle.checked,
                     minGames: minGamesFilter.value,
                     considerHovers: considerHoversToggle.checked,
                     borrowStrength: borrowStrengthToggle.checked,
@@ -5007,6 +5040,7 @@
                 roleRateFilter.value = effectiveSettings.roleRate;
                 favoritesOnlyToggle.checked = effectiveSettings.favoritesOnly;
                 myPoolToggle.checked = effectiveSettings.myPool === true;
+                teamPoolsToggle.checked = effectiveSettings.teamPools !== false;
                 minGamesFilter.value = effectiveSettings.minGames;
                 considerHoversToggle.checked = effectiveSettings.considerHovers;
                 considerHovers = effectiveSettings.considerHovers;
@@ -6151,11 +6185,13 @@
             // --- My pool: champions you actually play (3+ games in your saved history, or 20k+ mastery) ---
             const MY_POOL_MIN_GAMES = 3, MY_POOL_MIN_MASTERY = 20000;
             function myPoolSet() {
-                if (!personalRaw) return null;
+                const own = window.DD.teamPools && window.DD.teamPools.ownList();   // your /champs list on Discord (teammate-pools.js)
+                if (!personalRaw) return own && own.size ? new Set(own) : null;
                 const counts = {};
                 for (const g of personalRaw.games || []) { const n = champIdToName[g.championId]; if (n) counts[n] = (counts[n] || 0) + 1; }
                 const set = new Set(Object.keys(counts).filter(n => counts[n] >= MY_POOL_MIN_GAMES));
                 for (const [id, m] of Object.entries(personalRaw.mastery || {})) { const n = champIdToName[id]; if (n && m.points >= MY_POOL_MIN_MASTERY) set.add(n); }
+                if (own) for (const n of own) set.add(n);
                 return set;
             }
 
@@ -6224,6 +6260,11 @@
                 const pool = myPoolToggle.checked ? myPoolSet() : null;
                 const poolNote = document.getElementById('my-pool-note');
                 if (poolNote) poolNote.textContent = myPoolToggle.checked && !pool ? 'needs your stats (League client or Riot key)' : (pool ? `${pool.size} champions` : '');
+                // a teammate's lane: their champions instead of yours (My pool is about your own picks)
+                const teamNote = document.getElementById('team-pools-note');
+                const teamList = teamPoolsToggle.checked && window.DD.teamPools ? window.DD.teamPools.summary() : [];
+                if (teamNote) teamNote.textContent = teamList.map(t => `${t.who} (${REC_ROLE_NAME[t.role]}): ${t.size}`).join(', ');
+                if (teamNote) teamNote.title = teamList.map(t => `${t.who}, ${REC_ROLE_NAME[t.role]}: ${t.size} champions, from ${t.src}`).join('\n');
                 // the search matches the champion's name and its Data Dragon id, ignoring case, spaces and punctuation
                 // ("wukong" finds MonkeyKing, "kai'sa" / "kaisa" find Kai'Sa, "lee sin" finds LeeSin)
                 const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -6232,7 +6273,8 @@
                     if (pick.champion === recForceShow) return true;
                     const searchMatch = !q || norm(champDisplayName(pick.champion)).includes(q) || norm(pick.champion).includes(q);
                     const favoriteMatch = !favoritesOnly || favorites[`${pick.champion}-${rowRole(pick)}`];
-                    const poolMatch = !pool || pool.has(pick.champion);
+                    const tgt = rowTarget(pick), mate = teamPoolFor(tgt.side, tgt.role);
+                    const poolMatch = mate ? mate.set.has(pick.champion) : (!pool || pool.has(pick.champion));
                     return searchMatch && favoriteMatch && poolMatch;
                 });
 
@@ -6615,7 +6657,8 @@
                     picks = getRecommendations(my, getTeamForAPI('right'), target.role, ds);
                 }
                 const roleRate = (parseFloat(roleRateFilter.value) || 0) / 100, baseMin = (parseFloat(baseWrFilter.value) || 0) / 100;
-                const pool = myPoolToggle.checked ? myPoolSet() : null;
+                const mate = teamPoolFor(target.side, target.role);   // a teammate's slot: their champions instead of My pool
+                const pool = mate ? mate.set : myPoolToggle.checked ? myPoolSet() : null;
                 attachPersonal(picks, target.role);
                 const mine = personalRaw ? decisionCard(picks.filter(p => (p.role_frequency || 0) >= roleRate), myPoolSet()) : null;
                 const rows = picks
@@ -6656,12 +6699,17 @@
                 if (liveMyLocked && liveMyPick) my[liveMyRole] = liveMyPick;
                 const enemy = getTeamForAPI('right');
                 const roleRate = (parseFloat(roleRateFilter.value) || 0) / 100, baseMin = (parseFloat(baseWrFilter.value) || 0) / 100;
-                const open = {};
+                const open = {}, pools = {};
                 for (const role of roles.filter(r => !my[r])) {
                     const picks = getRecommendations(my, enemy, role, ds);
                     if (role === liveMyRole) attachPersonal(picks, role);
-                    open[role] = picks
-                        .filter(p => (p.role_frequency || 0) >= roleRate && (p.base_win_rate_shrunk ?? p.base_win_rate ?? 0) >= baseMin && !unavailableChampions.has(p.champion) && Number.isFinite(p.exp_wr))
+                    // a teammate you have played with: only champions they play (Teammates' pools); your own lane is never filtered here
+                    let mate = role !== liveMyRole ? teamPoolFor('left', role) : null;
+                    const ok = picks.filter(p => (p.role_frequency || 0) >= roleRate && (p.base_win_rate_shrunk ?? p.base_win_rate ?? 0) >= baseMin && Number.isFinite(p.exp_wr)
+                        && !unavailableChampions.has(p.champion));
+                    if (mate && !ok.some(p => mate.set.has(p.champion))) mate = null;   // none of theirs passes the filters: every champion
+                    if (mate) pools[role] = mate.who;
+                    open[role] = ok.filter(p => !mate || mate.set.has(p.champion))
                         .sort((a, b) => b.exp_wr - a.exp_wr).slice(0, n)
                         .map(p => ({ champ: champDisplayName(p.champion), img: champImgUrl(p.champion), wr: p.exp_wr, d: p.exp_wr - refOfRow(p, ds, role).ref, why: pickReasons(p) }));
                 }
@@ -6674,7 +6722,7 @@
                 }) : [];
                 const names = t => roles.map(r => ({ role: r, champ: t[r] ? champDisplayName(t[r]) : null, img: t[r] ? champImgUrl(t[r]) : '' }));
                 return { gameId: liveGameId, myRole: liveMyRole, ally: names(my), enemy: names(enemy), banned: [...liveBans].map(c => ({ champ: champDisplayName(c), img: champImgUrl(c) })),
-                    open, bans, data: `${periodLabel(tp)} · ${RANKS[rank] || rank}`, analysis: discordDraftAnalysis(my, enemy, ds) };
+                    open, pools, bans, data: `${periodLabel(tp)} · ${RANKS[rank] || rank}`, analysis: discordDraftAnalysis(my, enemy, ds) };
             };
             // The Draft Analysis tab's numbers for a full draft (5 v 5), as plain data for the Discord card; null before that.
             // Same sources as renderAnalysisView: the verdict, the lane rows (getAnalysis + the verdict's Exp WR) and the adjusted grid.
@@ -6758,6 +6806,7 @@
                 const seq = ++livePollSeq;
                 const session = await window.electronAPI.getChampSelect();
                 if (seq < livePaintedSeq) return;   // a newer poll already answered: this older state must not paint over it
+                if (window.DD.teamPools) window.DD.teamPools.update(session);
                 if (!session) { livePaintedSeq = seq; if (liveInChampSelect) { showPickOrder(null); runDeferredShownReload(); } liveMyRole = null; liveMyPick = null; liveAssigned = {}; liveMyLocked = false; liveInChampSelect = false; return; }
                 liveInChampSelect = true;
                 // A new champion select (another gameId) starts without the last game's role locks (🔒). A missing gameId, or the same
@@ -7476,6 +7525,9 @@
             roleRateFilter.addEventListener('input', () => { saveCurrentSettings(); displayFilteredRecommendations(); });
             favoritesOnlyToggle.addEventListener('change', () => { saveCurrentSettings(); displayFilteredRecommendations(); });
             myPoolToggle.addEventListener('change', () => { saveCurrentSettings(); if (myPoolToggle.checked) refreshPersonalStats(); displayFilteredRecommendations(); });
+            teamPoolsToggle.addEventListener('change', () => { saveCurrentSettings(); displayFilteredRecommendations(); });
+            // a teammate's pool arrived (games together, then mastery): filter the list again
+            if (window.DD.teamPools) window.DD.teamPools.setOnChange(() => { if (liveInChampSelect || myPoolToggle.checked) displayFilteredRecommendations(); });
             showDetailsToggle.addEventListener('change', () => {
                 recommendationsView.classList.toggle('show-details', showDetailsToggle.checked);
                 // Don't leave the table sorted by a column that just disappeared
@@ -8401,7 +8453,7 @@
             window.DD.buildsTables = buildsSavedFor;
             window.DD.champImg = champImgUrl;   // Data Dragon square icon of a champion id (Discord bot cards)
             // Discord bot Build Check (discord-feed.js): one game's final items and keystone against the saved tables for that champion
-            // and role. A choice is flagged when the best common alternative (3%+ pick rate) has a sample-adjusted WPA at least `gap`
+            // and role. A choice is flagged when the best common alternative (items: 3%+ pick rate; keystone: bvPickKeystone) has a sample-adjusted WPA at least `gap`
             // higher. Returns null when the tables are not saved; otherwise { flags: [{ kind, built, builtWpa, should, shouldWpa }] }.
             window.DD.discordBuildCheck = async (champion, role, { items = [], keystone = null } = {}, gap = 0.02) => {
                 const s = await buildsSavedFor(champion, role);
@@ -8455,20 +8507,26 @@
 
             // --- Send to client: rune page / summoner spells / item set built from the Coachless tables (lcu-apply.js writes them) ---
             // Each choice is the row with the best WPA adjusted for sample size (bvPP, prior of its own table), among rows picked in at
-            // least 3% of games. total (B3): the games the share is taken of, when the row's own pickRate is a share of a smaller group
-            // (a secondary rune's pickRate is its share of its ROW, while the 3% must be a share of the tree's games).
+            // least 3% of games, or in 1%+ of games with 1,000+ games behind them (bvChoiceOk). total (B3): the games the share is taken
+            // of, when the row's own pickRate is a share of a smaller group (a secondary rune's pickRate is its share of its ROW, while
+            // the minimum must be a share of the tree's games).
             // When an adaptive rune row is cut to fewer patches than the rest of its tree, scale its games for share-of-tree checks.
             const bvScaledGames = r => (r.games || 0) * (r._adaptiveCut && r._adaptiveCut.scale > 0 ? r._adaptiveCut.scale : 1);
+            // A less common choice also counts when it is well measured (2026-12-12): with the 3% rule alone, Zeri Bot's Conqueror
+            // (2.2% of patches 16.22-16.24, 6,278 games, WPA +0.30; +1.05 over 12 patches) could never be recommended over Lethal
+            // Tempo (96%, +0.04). Small samples are already discounted by the sample-size adjustment (bvPP).
+            const BV_CHOICE_FLOOR_PICK = 0.01, BV_CHOICE_MIN_GAMES = 1000;
+            const bvChoiceOk = (r, share, minPick) => share >= minPick || (share >= BV_CHOICE_FLOOR_PICK && (r.games || r.buys || 0) >= BV_CHOICE_MIN_GAMES);
             function bvChoose(rows, kind, minPick = 0.03, total) {
                 const all = (rows || []).filter(r => r && r.id != null);
                 const share = r => (total > 0 ? bvScaledGames(r) / total : (r.pickRate || 0));
-                const pool = all.filter(r => share(r) >= minPick);
+                const pool = all.filter(r => bvChoiceOk(r, share(r), minPick));
                 const cand = pool.length ? pool : all;
                 const adjOf = new Map(cand.map(r => [r, bvAdj(r, kind, rows)]));
                 return cand.slice().sort((a, b) => adjOf.get(b) - adjOf.get(a) || (b.games || 0) - (a.games || 0))[0] || null;
             }
             // B6: the champion page and Send to client use these two, so they cannot disagree. The keystone is the best sample-adjusted
-            // WPA among those taken in 3%+ of games; the spells are bvBestSpells.
+            // WPA among those taken in 3%+ of games (or 1%+ with 1,000+ games); the spells are bvBestSpells.
             function bvPickKeystone(runes) { return runes && (runes.keystones || []).length ? bvChoose(runes.keystones, 'keystones', 0.03) : null; }
             // Games of a secondary tree's rows: every game takes two secondary runes from different rows, so the rows add up to twice the games
             function bvTreeGames(rowGroups) {
@@ -8483,7 +8541,7 @@
                 if (!runes || !(runes.keystones || []).length) return { error: 'No rune data for this champion and role.' };
                 const ks = runes.keystones.find(k => String(k.id) === String(st.keystone)) || bvPickKeystone(runes) || runes.keystones[0];
                 const detail = runes.byKeystone && runes.byKeystone[ks.id];
-                if (!detail) return { error: 'Load the rune details first (Runes section below).', needDetail: true };
+                if (!detail) return { error: `No rune details for ${bvRune(ks.id).name} yet: Load rune details in the Runes section below.`, needDetail: true };
                 if (ks.tree == null) return { error: 'Unknown rune tree for this keystone.' };
                 const primary = BUILDS_ROW_GROUPS.map(g => bvChoose(detail.subRunes && detail.subRunes[g], 'runes'));
                 if (primary.some(r => !r)) return { error: 'Sub-rune data incomplete for this keystone.' };
@@ -8494,8 +8552,9 @@
                 const treeGames = bvTreeGames(detail.secondarySubRunes[sec.tree]);
                 const secRows = BUILDS_ROW_GROUPS.map((g, i) => { const rows = detail.secondarySubRunes[sec.tree][g]; return { i, rows, r: bvChoose(rows, 'runes', 0.03, treeGames) }; }).filter(x => x.r);
                 const adj = x => bvAdj(x.r, 'runes', x.rows);
-                // a row nobody takes a rune from (no candidate with 3% of the tree's games) is only used when fewer than two rows qualify
-                const fit = secRows.filter(x => !(treeGames > 0) || bvScaledGames(x.r) / treeGames >= 0.03);
+                // a row nobody takes a rune from (no candidate with 3% of the tree's games, or 1% with 1,000+ games) is only used when
+                // fewer than two rows qualify
+                const fit = secRows.filter(x => !(treeGames > 0) || bvChoiceOk(x.r, bvScaledGames(x.r) / treeGames, 0.03));
                 const two = (fit.length >= 2 ? fit : secRows).slice().sort((a, b) => adj(b) - adj(a)).slice(0, 2).sort((a, b) => a.i - b.i).map(x => x.r);
                 if (two.length < 2) return { error: 'Not enough secondary rune data.' };
                 const shardDefaults = { offense: 5008, flex: 5008, defense: 5011 };
@@ -8531,8 +8590,9 @@
                 if (!can) return '';
                 const rp = bvBuildRunePage(rec, st);
                 const spells = bvBestSpells(rec, st.role);
+                const ksLoading = rp.needDetail && buildsDetailLoading && !buildsDetailLoading.error && buildsDetailLoading.key === `${st.champion}|${st.role}`;
                 const preview = rp.page ? `<span class="apply-preview" title="The rune page that will be sent">${rp.page.selectedPerkIds.slice(0, 6).map(id => { const i = bvRune(id); return bvImg(i.img, i.name); }).join('')}` +
-                    `<span class="apply-sep"></span>${rp.page.selectedPerkIds.slice(6).map(id => { const i = bvRune(id); return bvImg(i.img, i.name); }).join('')}</span>` : `<span class="builds-muted">${bvEsc(rp.error)}</span>`;
+                    `<span class="apply-sep"></span>${rp.page.selectedPerkIds.slice(6).map(id => { const i = bvRune(id); return bvImg(i.img, i.name); }).join('')}</span>` : `<span class="builds-muted">${bvEsc(ksLoading ? 'Loading the rune details…' : rp.error)}</span>`;
                 const sp = spells ? `<span class="apply-preview">${spells.map(id => { const i = bvSpell(id); return bvImg(i.img, i.name); }).join('')}</span>` : '';
                 return `<div class="builds-apply"><span class="apply-title">Send to client</span>
                     <button data-bapply="runes"${rp.page ? '' : ' disabled'} title="Create or update a 'DravenGap' rune page with these runes and make it current">Apply runes</button>${preview}
@@ -8594,8 +8654,11 @@
             // One primary / secondary tree pair per request set (keystone: null = every game of the primary tree), with Coachless's
             // per-rune stats (runeEffects). Fetched by itself when shown (5 small requests), saved in the 'builds' store as
             // brtree|<patch>|<champion>|<role>|<vs>|<primary>|<secondary>; the current patch's copy is fetched again after 24 h.
-            // Source: the period's one label (a single patch or a premium pooled '16.22+12'); a free multi-patch period shows its
-            // newest patch, and a saved pooled set without premium its newest patch too (pooled requests need premium).
+            // Source: the period's patches. A premium pooled label ('16.22+12') is one request set. A multi-patch period (Adaptive,
+            // Last 30 Days, ranges) loads each of its newest RT_MAX_PATCHES patches (saved per patch) and pools them like the keystone
+            // table (rtPoolTrees: precision-weighted in Adaptive, runes changed in the notes use post-change patches only). Until
+            // 2026-12-12 it showed the newest patch alone (Zeri Bot in Adaptive: 15k games of 16.24 instead of 280k over 16.22-16.24).
+            // A saved pooled set without premium shows its newest patch (pooled requests need premium).
             const RT_FX = ['Damage Dealt', 'Total Mitigated', 'Fully Stacked', 'Total Healing', 'Bonus Mana', 'Mana Restored', 'Damage Reduced',
                 'Damage Blocked', 'Max Health Earned', 'Bonus Healing', 'Bonus Shielding', 'Health Restored', 'Gold Granted', 'Resource Restored',
                 'Souls Harvested', 'Hail Attacks', 'Attacks Used', 'Average Mementos', 'Wards Sensed', 'Seconds in Combat', 'Activations',
@@ -8607,13 +8670,55 @@
             const RT_ROWS = ['rowOnes', 'rowTwos', 'rowThrees'];
             const rtCache = new Map();     // key -> { status: 'loading'|'ready'|'error', tree, at, error }
             const rtKey = (label, c, r, vs, P, S) => `brtree|${label}|${c}|${r}|${vs || ''}|${P}|${S || ''}`;
+            const RT_MAX_PATCHES = 3;   // = BUILDS_ADAPTIVE_MAX_PATCHES and BV_AUTO_FETCH_MAX: 15 small requests at most, once per patch
             function rtSource(ctx, st) {
                 const list = bvChampWant(ctx, st && st.champion).slice().sort((a, b) => comparePatchLabels(b, a));
                 if (!list.length) return null;
-                let label = list[0], note = '';
-                if (bvIsPooled(label) && !buildsPremium) { label = bvBasePatch(label); note = `patch ${label} (pooled rune trees need Coachless premium)`; }
-                else if (list.length > 1) note = `patch ${label}, the newest of the period`;
-                return { label, note };
+                if (bvIsPooled(list[0])) {
+                    if (buildsPremium) return { labels: [list[0]], note: '' };
+                    const label = bvBasePatch(list[0]);
+                    return { labels: [label], note: `patch ${label} (pooled rune trees need Coachless premium)` };
+                }
+                const labels = list.slice(0, RT_MAX_PATCHES);
+                const note = labels.length < 2 ? '' : `patches ${labels[labels.length - 1]}–${labels[0]} pooled` + (list.length > labels.length ? `, the newest ${labels.length} of the period` : '');
+                return { labels, note };
+            }
+            // How the patches of a rune tree are pooled: as combineBuildsRunes does for the keystone table
+            function rtPoolCtx(ctx, labels) {
+                const newest = labels[0];
+                if (!(ctx && ctx.adaptive) || labels.length < 2) return { labels, newest };
+                const rel = ddragonPatchLabels.length ? ddragonPatchLabels : labels;
+                const i0 = rel.indexOf(newest);
+                const ages = labels.map((p, i) => { const k = rel.indexOf(p); return i0 >= 0 && k >= 0 ? Math.max(0, k - i0) : i; });
+                const ent = ctx.adaptive.entitiesBy || {};
+                const cutOf = Object.keys(ent).length ? id => buildsEntityCut('rune', id, bvRune(id).name, labels, ent, rel) : undefined;
+                return { labels, newest, adaptive: true, ages, noiseScale: BV_PP_NOISE_PREGAME, cutOf };
+            }
+            // One tree from several patches' trees (same primary and secondary): rows pooled by id (games add, WPA weighted), the
+            // secondary trees' shares weighted by each patch's games, and the rune effects (fx) of the newest patch that has them.
+            function rtPoolTrees(trees, pctx) {
+                if (trees.length === 1) return trees[0];
+                const pool = sets => poolBuildsRows(sets, 'games', ['wpa'], undefined, pctx);
+                const shardGroups = RT_SHARD_ROWS.map(([g]) => g);
+                const fx = new Map();
+                const keepFx = rows => { for (const r of rows || []) if (r && r.fx && !fx.has(r.id)) fx.set(r.id, r.fx); };
+                for (const t of trees) {
+                    keepFx(t.keystones);
+                    for (const g of RT_ROWS) { keepFx(t.primaryRows && t.primaryRows[g]); keepFx(t.secondaryRows && t.secondaryRows[g]); }
+                    for (const g of shardGroups) keepFx(t.shards && t.shards[g]);
+                }
+                const withFx = rows => rows.map(r => (fx.has(r.id) ? Object.assign(r, { fx: fx.get(r.id) }) : r));
+                const groups = (key, names) => Object.fromEntries(names.map(g => [g, withFx(pool(trees.map(t => t[key] && t[key][g])))]));
+                const w = trees.map(t => (t.keystones || []).reduce((n, k) => n + (k.games || 0), 0)), W = w.reduce((a, b) => a + b, 0);
+                const sec = new Map();
+                trees.forEach((t, i) => { for (const x of t.secondaryTrees || []) sec.set(x.tree, (sec.get(x.tree) || 0) + (x.pickRate || 0) * w[i]); });
+                return Object.assign({}, trees[0], {
+                    keystones: withFx(pool(trees.map(t => t.keystones))),
+                    primaryRows: groups('primaryRows', RT_ROWS),
+                    secondaryRows: groups('secondaryRows', RT_ROWS),
+                    shards: groups('shards', shardGroups),
+                    secondaryTrees: [...sec].map(([tree, v]) => ({ tree, pickRate: W > 0 ? v / W : 0 })).sort((a, b) => b.pickRate - a.pickRate)
+                });
             }
             async function rtLoad(key, req) {
                 const cur = rtCache.get(key);
@@ -8674,7 +8779,7 @@
                 const src = rtSource(ctx, st);
                 const ds = src && combineGetRecord(ctx, st);
                 if (!src || !ds) return '';
-                const rk = `${st.champion}|${st.role}|${st.vs || ''}|${src.label}`;
+                const rk = `${st.champion}|${st.role}|${st.vs || ''}|${src.labels.join('+')}`;
                 if (!st.rt || st.rt.key !== rk) {   // a new champion / role / period: its most played primary tree, its most played secondary
                     const prim = ((ds.runes && ds.runes.primaryTrees) || [])[0];
                     st.rt = { key: rk, P: prim ? prim.tree : 8000, S: null };
@@ -8683,14 +8788,24 @@
                 let championKey = null;
                 for (const [k, name] of Object.entries(champIdToName)) if (name === st.champion) championKey = k;
                 const vsKey = st.vs ? (allChampions.find(c => c.id === st.vs) || {}).key : null;
-                const key = rtKey(src.label, st.champion, st.role, vsKey, P, S);
-                const c = rtCache.get(key);
-                if (!c) setTimeout(() => rtLoad(key, { patch: src.label, champion: st.champion, championKey, role: st.role, primary: P, secondary: S, matchupKey: vsKey }), 0);
-                const head = src.note ? `<div class="builds-note builds-muted">Rune tree: ${bvEsc(src.note)}.</div>` : '';
-                if (!c || c.status === 'loading') return head + `<div class="builds-note builds-muted">Loading the rune tree…</div>`;
-                if (c.status === 'error') return head + `<div class="builds-note"><span class="builds-warn">Rune tree: ${bvEsc(c.error)}</span> <button type="button" data-rtretry="${bvEsc(key)}">Try again</button></div>`;
-                const t = c.tree;
-                if (S == null) st.rt.S = t.secondary;
+                // one request set per patch (saved per patch); pooled once every patch has answered
+                const keys = src.labels.map(l => rtKey(l, st.champion, st.role, vsKey, P, S));
+                const cs = keys.map(k => rtCache.get(k));
+                keys.forEach((k, i) => { if (!cs[i]) setTimeout(() => rtLoad(k, { patch: src.labels[i], champion: st.champion, championKey, role: st.role, primary: P, secondary: S, matchupKey: vsKey }), 0); });
+                let head = src.note ? `<div class="builds-note builds-muted">Rune tree: ${bvEsc(src.note)}.</div>` : '';
+                const waiting = cs.filter(c => !c || c.status === 'loading').length;
+                if (waiting) return head + `<div class="builds-note builds-muted">Loading the rune tree…${keys.length > 1 ? ` (${keys.length - waiting}/${keys.length} patches)` : ''}</div>`;
+                const okIdx = cs.map((c, i) => (c.status === 'ready' && c.tree ? i : -1)).filter(i => i >= 0);
+                const bad = cs.findIndex(c => c.status === 'error');
+                const badHtml = bad < 0 ? '' : `<div class="builds-note"><span class="builds-warn">Rune tree${keys.length > 1 ? ` (patch ${bvEsc(src.labels[bad])})` : ''}: ${bvEsc(cs[bad].error)}</span> <button type="button" data-rtretry="${bvEsc(keys[bad])}">Try again</button></div>`;
+                if (!okIdx.length) return head + badHtml;
+                head += badHtml;   // a patch that failed: the others are still shown
+                const trees = okIdx.map(i => cs[i].tree);
+                if (S == null) {   // the newest patch's most played secondary; patches that chose another load again with it
+                    st.rt.S = trees[0].secondary;
+                    if (trees.some(x => x.secondary !== trees[0].secondary || x.primary !== trees[0].primary)) { setTimeout(buildsPaint, 0); return head + `<div class="builds-note builds-muted">Loading the rune tree…</div>`; }
+                }
+                const t = rtPoolTrees(trees, rtPoolCtx(ctx, okIdx.map(i => src.labels[i])));
                 const tree = id => (buildsStatic && buildsStatic.trees[id]) || {};
                 const slotsP = tree(t.primary).slots || [], slotsS = tree(t.secondary).slots || [];
                 if (!slotsP.length) return head + `<div class="builds-note builds-muted">Loading rune names…</div>`;
@@ -8772,10 +8887,17 @@
                 const detail = runes.byKeystone && runes.byKeystone[st.keystone];
                 const ksInfo = bvRune(ks.id);
                 if (!detail) {
-                    const canLoad = canBuilds && window.electronAPI.coachlessDetail && buildsCtx && bvDetailMissing(buildsCtx, buildsState).length > 0;
+                    const api = canBuilds && window.electronAPI.coachlessDetail && buildsCtx;
+                    const canLoad = api && bvDetailMissing(buildsCtx, buildsState).length > 0;
+                    // detail saved, but not for this keystone (the download covers the most played ones): this keystone alone
+                    const canLoadOne = api && !canLoad && bvKeystoneDetailMissing(buildsCtx, buildsState, [ks.id], true).length > 0;
+                    const busy = buildsDetailLoading && !buildsDetailLoading.error;
+                    if (busy && buildsDetailLoading.key === `${st.champion}|${st.role}`) return html + `<div class="builds-note builds-muted">${bvEsc(ksInfo.name)}: loading the rune details…</div>`;
                     return html + `<div class="builds-note">${bvEsc(ksInfo.name)}: ` + (canLoad
-                        ? `<button data-bdetail="${bvEsc(buildsState.champion + '|' + buildsState.role)}"${buildsDetailLoading && !buildsDetailLoading.error ? ' disabled' : ''}>Load rune details</button> <span class="builds-muted">sub-runes, secondary trees and shards (Coachless computes these on request, up to ~30 s).</span>`
-                        : 'no detail for this keystone (only the most played keystones have it).') + '</div>';
+                        ? `<button data-bdetail="${bvEsc(buildsState.champion + '|' + buildsState.role)}"${busy ? ' disabled' : ''}>Load rune details</button> <span class="builds-muted">sub-runes, secondary trees and shards (Coachless computes these on request, up to ~30 s).</span>`
+                        : canLoadOne
+                        ? `<button data-bdetail="${bvEsc(buildsState.champion + '|' + buildsState.role + '|' + ks.id)}"${busy ? ' disabled' : ''}>Load rune details</button> <span class="builds-muted">sub-runes, secondary trees and shards of this keystone (a few requests per patch, saved afterwards).</span>`
+                        : 'no rune detail for this keystone.') + '</div>';
                 }
                 const tree = ks.tree != null ? bvTree(ks.tree).name : 'Primary';
                 html += `<h4 class="builds-h">${bvEsc(ksInfo.name)}: sub-runes</h4>`;
@@ -9265,6 +9387,34 @@
                     return r && (!buildsRecordHasDetail(r) || bvDetailStale(ds, r, `${st.champion}|${st.role}`));
                 });
             }
+            // The keystone the rune page is built on (bvPickKeystone, B6) must have its rune detail. The detail download covers only the
+            // most played keystones (8%+ of games, top 3), so a well-measured 1-3% keystone it recommends (Zeri Bot's Conqueror,
+            // 2026-12-12) is downloaded for itself: ~3-5 requests per patch (runesOnly).
+            function bvWantedKeystones(ctx, champion, role) {
+                const rec = ctx && ctx.dataset && ctx.dataset.champions && ctx.dataset.champions[`${champion}|${role}`];
+                const best = rec && rec.runes && rec.runes.keystones && rec.runes.keystones.length ? bvPickKeystone(rec.runes) : null;
+                return best ? [Number(best.id)] : [];
+            }
+            // Patches (with their other detail saved) whose rune detail lacks one of these keystones, which they did play:
+            // [{ patch, keystones }]. A keystone asked for once this session is not asked for again by itself (Coachless may have
+            // nothing for it); force (the button) asks again.
+            const bvKsTried = new Set();
+            function bvKeystoneDetailMissing(ctx, st, ids, force = false) {
+                const want = [...new Set((ids || []).filter(id => id != null).map(String))];
+                if (!want.length) return [];
+                const id = `${st.champion}|${st.role}`, out = [];
+                for (const p of bvChampWant(ctx, st.champion)) {
+                    if (bvIsPooled(p) && !buildsPremium) continue;
+                    const ds = buildsDatasetCache.get(p);
+                    const r = ds && ds.champions && ds.champions[id];
+                    // no detail yet: the full detail download (bvDetailMissing) brings these keystones too (wantKeystones)
+                    if (!r || !r.runes || !buildsRecordHasDetail(r) || bvDetailStale(ds, r, id)) continue;
+                    const ks = want.filter(k => !(r.runes.byKeystone && r.runes.byKeystone[k]) && (r.runes.keystones || []).some(x => String(x.id) === k && x.games > 0)
+                        && (force || !bvKsTried.has(`${p}|${id}|${k}`)));
+                    if (ks.length) out.push({ patch: p, keystones: ks.map(Number) });
+                }
+                return out;
+            }
             // Detail tables saved more than BUILDS_MAX_AGE_MS before the overview was last fetched: the overview was refreshed since
             // (current patch, every 24 h) but the detail never is, so it counts as missing and is fetched again when a detail table opens.
             function bvDetailStale(ds, r, id) {
@@ -9274,8 +9424,14 @@
             function bvDetailPrompt(ctx, st) {
                 if (!canBuilds || !(window.electronAPI && window.electronAPI.coachlessDetail)) return '';
                 const missing = bvDetailMissing(ctx, st);
-                if (!missing.length) return '';
                 const key = `${st.champion}|${st.role}`;
+                if (!missing.length) {   // only a keystone's rune detail (bvKeystoneDetailMissing): progress, or the error with a retry
+                    const job = buildsDetailLoading && buildsDetailLoading.key === key && buildsDetailLoading.runesOnly ? buildsDetailLoading : null;
+                    if (!job) return '';
+                    const names = bvEsc(job.ks.map(k => bvRune(k).name).join(', '));
+                    if (!job.error) return `<div class="builds-note builds-muted">Loading the rune details of ${names}… (${job.done}/${job.total} patch${job.total === 1 ? '' : 'es'})</div>`;
+                    return `<div class="builds-note"><span class="builds-warn">${bvEsc(job.error)}</span> <button data-bdetail="${bvEsc(key + '|' + job.ks.join(','))}">Try again</button></div>`;
+                }
                 // The detail tables load by themselves when the champion opens (bvAutoDetail, up to BV_AUTO_FETCH_MAX patches); longer
                 // free-tier ranges and retries after a failure use the button. Coachless computes them on request, ~30 s per patch
                 // it hasn't served recently.
@@ -9300,47 +9456,62 @@
                 if (buildsDetailLoading && (!buildsDetailLoading.error || buildsDetailLoading.key === `${champion}|${role}`)) return false;
                 if (Date.now() < buildsRateBlockedUntil) return false;
                 const missing = bvDetailMissing(ctx, { champion, role });
-                if (!missing.length || missing.length > BV_AUTO_FETCH_MAX) return false;
+                const ksMissing = bvKeystoneDetailMissing(ctx, { champion, role }, bvWantedKeystones(ctx, champion, role));
+                if ((!missing.length && !ksMissing.length) || missing.length > BV_AUTO_FETCH_MAX || ksMissing.length > BV_AUTO_FETCH_MAX) return false;
                 setTimeout(() => loadBuildsDetailFor(champion, role, ctx), 0);
                 return true;
             }
-            async function loadBuildsDetailFor(champion, role, ctx = buildsCtx) {
+            // Downloads what is missing for a champion-role: the detail tables of patches without them (with the recommended keystone's
+            // rune detail, wantKeystones), and the rune detail of keystones (wantKs: the one the Runes section shows; the recommended
+            // one always) that patches with detail lack (runesOnly). force: ask again for keystones asked for before (the button).
+            async function loadBuildsDetailFor(champion, role, ctx = buildsCtx, wantKs = null, force = false) {
                 if (buildsDetailLoading && !buildsDetailLoading.error) return;
                 if (!ctx) return;
-                const missing = bvDetailMissing(ctx, { champion, role });
-                if (!missing.length) return;
+                const st = { champion, role };
+                const want = [...new Set([...(wantKs || []), ...bvWantedKeystones(ctx, champion, role)].map(Number).filter(Number.isFinite))];
+                const missing = bvDetailMissing(ctx, st);
+                const jobs = missing.map(patch => ({ patch, full: true })).concat(bvKeystoneDetailMissing(ctx, st, want, force));
+                if (!jobs.length) return;
                 let championKey = null;
                 for (const [key, name] of Object.entries(champIdToName)) if (name === champion) championKey = key;
-                const job = buildsDetailLoading = { key: `${champion}|${role}`, done: 0, total: missing.length };
+                const runesOnly = !missing.length;
+                const job = buildsDetailLoading = { key: `${champion}|${role}`, done: 0, total: jobs.length, runesOnly, ks: want };
                 if (buildsShown()) buildsPaint();   // (a prefetch from the champion page runs while Builds is closed)
                 let error = null;
-                const queue = missing.slice();
-                const worker = async () => { while (queue.length && !error) { const patch = queue.shift();
+                const queue = jobs.slice();
+                const worker = async () => { while (queue.length && !error) { const j = queue.shift(), patch = j.patch;
                     const ds = buildsDatasetCache.get(patch);
                     const rec = ds && ds.champions && ds.champions[`${champion}|${role}`];
                     const keystones = rec && rec.runes ? rec.runes.keystones : null; // saves a round trip
+                    if (!j.full) for (const k of j.keystones) bvKsTried.add(`${patch}|${champion}|${role}|${k}`);
                     let res;
-                    try { res = await window.electronAPI.coachlessDetail({ patch, champion, championKey, role, keystones }); }
+                    try { res = await window.electronAPI.coachlessDetail({ patch, champion, championKey, role, keystones, wantKeystones: j.full ? want : j.keystones, runesOnly: !j.full }); }
                     catch (e) { res = { ok: false, error: e.message }; }
                     if (!res || !res.ok) {
                         if (res && res.code === 'PREMIUM_REQUIRED') bvPremiumLost();   // the per-patch path takes over on the redraw
                         if (res && res.code === 'RATE_LIMITED' && res.retryAt) buildsRateBlockedUntil = res.retryAt;
-                        error = `Could not load details for patch ${patch}: ${(res && res.error) || 'unknown error'}`;
+                        error = `Could not load ${j.full ? 'details' : 'rune details'} for patch ${patch}: ${(res && res.error) || 'unknown error'}`;
                         return;
                     }
                     // a failed save (IndexedDB) becomes an error with its button, never "Loading components..." for the rest of the session
-                    try { await storeBuildsDetail(patch, champion, role, res.detail); } // fires builds-updated -> re-render
-                    catch (e) { error = `Could not save details for patch ${patch}: ${(e && e.message) || e}`; return; }
+                    try {   // fires builds-updated -> re-render
+                        if (j.full) await storeBuildsDetail(patch, champion, role, res.detail);
+                        else await storeBuildsKeystoneDetail(patch, champion, role, (res.detail && res.detail.runes && res.detail.runes.byKeystone) || {});
+                    } catch (e) { error = `Could not save details for patch ${patch}: ${(e && e.message) || e}`; return; }
                     job.done++;
                 } };
-                try { await Promise.all(Array.from({ length: Math.min(BV_PARALLEL_PATCHES, missing.length) }, worker)); }
+                try { await Promise.all(Array.from({ length: Math.min(BV_PARALLEL_PATCHES, jobs.length) }, worker)); }
                 catch (e) { error = error || `Could not load details: ${(e && e.message) || e}`; }
-                buildsDetailLoading = error ? { key: `${champion}|${role}`, done: 0, total: missing.length, error } : null;
+                buildsDetailLoading = error ? { key: `${champion}|${role}`, done: 0, total: jobs.length, error, runesOnly, ks: want } : null;
                 if (buildsShown()) renderBuilds();
             }
             buildsView.addEventListener('click', e => {
                 const det = e.target.closest('[data-bdetail]');
-                if (det) { const [c, r] = det.dataset.bdetail.split('|'); loadBuildsDetailFor(c, r); return; }
+                if (det) {   // 'champion|role', or 'champion|role|keystone ids' for one keystone's rune detail
+                    const [c, r, ks] = det.dataset.bdetail.split('|');
+                    loadBuildsDetailFor(c, r, buildsCtx, ks ? ks.split(',').map(Number) : null, !!ks);
+                    return;
+                }
             });
             buildsView.addEventListener('click', e => {
                 const el = e.target.closest('[data-brole],[data-bitype],[data-bslot],[data-bsort],[data-bks],[data-bsec]');
@@ -10216,9 +10387,9 @@
                     return { ok: false, error: why || `No Coachless data for ${bvChampName(champion)} ${BV_ROLE_LABELS[role] || role}.` };
                 }
                 buildsApplyMsg = null;   // this Send writes DravenGap's rune page, spells and item set: an older Builds message is stale now
-                if (!buildsRecordHasDetail(rec) && window.electronAPI.coachlessDetail) {
+                if (window.electronAPI.coachlessDetail && (!buildsRecordHasDetail(rec) || bvKeystoneDetailMissing(ctx, { champion, role }, bvWantedKeystones(ctx, champion, role)).length)) {
                     if (!buildsCtx) buildsCtx = ctx;
-                    await loadBuildsDetailFor(champion, role);
+                    await loadBuildsDetailFor(champion, role, ctx);
                     ctx = await buildsResolveData();
                     rec = (ctx.dataset && ctx.dataset.champions[`${champion}|${role}`]) || rec;
                 }
@@ -10521,6 +10692,7 @@
     <script src="sidebar.js"></script> <!-- left navigation, saved game mode, in-game dot -->
     <script src="diagnostics-view.js"></script> <!-- Settings > Diagnostics -->
     <script src="mini-feed.js"></script> <!-- DD.mini: the compact always-on-top window -->
+    <script src="teammate-pools.js"></script> <!-- DD.teamPools: a known teammate's champions for their lane (draft list, mini, Discord) -->
     <script src="discord-cards.js"></script> <!-- DDCards: the Discord bot cards as HTML -->
     <script src="discord-feed.js"></script> <!-- DD.discord: draft / post-match events for the Discord bot (discord-main.js) -->
     <script src="champion-hub.js"></script> <!-- one page per champion (view "champion") -->

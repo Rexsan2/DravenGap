@@ -11,7 +11,8 @@ const SR_QUEUES = new Set([
     430, // Normal Blind
     440, // Ranked Flex
     480, // Swiftplay
-    490  // Quickplay
+    490, // Quickplay
+    710  // Ranked 5s
 ]);
 const MIN_GAME_SECONDS = 300;              // ignore remakes / very early surrenders
 const MAX_STORED_GAMES = 1000;             // per account, in the local history store

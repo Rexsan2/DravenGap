@@ -45,7 +45,9 @@ function start() {
         if ((m = u.match(/by-puuid\/([^/]+)\/ids\?start=(\d+)&count=(\d+)(.*)/))) {
             const s = +m[2], c = +m[3], q = (m[4].match(/queue=(\d+)/) || [])[1];
             const all = Array.from({ length: state.total }, (_, i) => i).filter(i => !q || QS[i % 5] === +q);
-            const idl = (state.newer && !q ? ['EUW1_9001'] : []).concat(all.map(i => 'EUW1_' + (9000 - i))); return go(200, idl.slice(s, s + c));
+            // state.newer: true = one game newer than the history (EUW1_9001), or the list of newer ids, newest first
+            const newer = !state.newer || q ? [] : Array.isArray(state.newer) ? state.newer : ['EUW1_9001'];
+            const idl = newer.concat(all.map(i => 'EUW1_' + (9000 - i))); return go(200, idl.slice(s, s + c));
         }
         if ((m = u.match(/matches\/EUW1_(\d+)\/timeline$/))) { if (state.tlFail) { state.tlFail--; return go(500, {}); } return go(200, timeline('EUW1_' + m[1])); }
         if ((m = u.match(/matches\/EUW1_(\d+)$/))) { const i = 9000 - +m[1]; return go(200, match(i, state.me)); }

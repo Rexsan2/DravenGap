@@ -76,6 +76,8 @@ function register({ ipcMain, userDataPath }) {
     // Settings > Discord > Test: posts the bot's messages (or re-posts any that were deleted), even while the switch is off
     ipcMain.handle('discord:test', (e, a) => post({ type: 'init', ...(a && Array.isArray(a.aliases) ? { aliases: a.aliases } : {}) }, { force: true }));
     ipcMain.handle('discord:emojis', () => post({ type: 'emojis' }, { force: true }));
+    // the squad's /champs lists (Teammates' pools, My pool): read even while "Send to Discord" is off (reading posts nothing)
+    ipcMain.handle('discord:pools', () => post({ type: 'pools' }, { force: true }));
 }
 
 module.exports = { register };

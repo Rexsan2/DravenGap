@@ -1,6 +1,6 @@
 // DravenGap Discord bot: a Cloudflare Worker.
 //   POST /event         from the DravenGap app (Authorization: Bearer APP_SECRET)
-//   POST /interactions  from Discord (signed): button clicks on the bot's messages
+//   POST /interactions  from Discord (signed): button clicks on the bot's messages, /champs and its autocomplete (pools.js)
 // Events:
 //   init { aliases? }                  post the three messages (or re-post deleted ones), top to bottom: leaderboard, Build Check,
 //                                      draft / report (re-posted in that order when they are not); aliases: same-person groups
@@ -13,12 +13,16 @@
 //   backfill { games }                 past squad games into the history (then the leaderboard)
 //   cards { gameId, builds }           the Build Check card the app drew (PNG base64)
 //   avatar { image }                   the bot's profile picture
-// KV: msg:<slot> message ids, draft / post (last events), games (history), img:builds, view:board, champs (emoji ids)
+//   pools                              the /champs lists, answers { pools: { 'Shown Name': [champion names] } } (no writes)
+//   commands                           register /champs in the channel's server (nothing posted)
+// KV: msg:<slot> message ids, draft / post (last events), games (history), img:builds, view:board, champs (emoji ids),
+//     pools / links (/champs lists, Discord user -> player)
 import { api, upsert, verify } from './discord.js';
 import * as V from './render.js';
 import * as S from './stats.js';
 import { loadChamps, syncEmojis, champHelpers } from './champs.js';
 import { APPEAL, pick } from './roast.js';
+import { registerCommands, onCommand, onAutocomplete, readPools } from './pools.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 const getJson = async (env, key, fallback) => { const v = await env.STATE.get(key); return v ? JSON.parse(v) : fallback; };
@@ -87,8 +91,12 @@ async function onEvent(env, ev) {
             await upsert(env, 'board', await boardMessage(env, h, games));
             await upsert(env, 'builds', buildsImg ? V.builds() : V.idle('builds'), buildsImg, 'builds.png');
             await upsert(env, 'game', post ? V.postMatch(post, games, Date.now(), h) : V.idle('game'));
+            // /champs (registered again each time: cheap, and picks up a changed command)
+            try { await registerCommands(env); } catch (e) { return { commands: e.message }; }
             return {};
         }
+        case 'pools': return { pools: await readPools(env) };
+        case 'commands': await registerCommands(env); return {};   // /champs only (init does it too, but also redraws the messages)
         case 'emojis': return await syncEmojis(env);
         case 'draft': {
             const { image, extra, ...rest } = ev;
@@ -145,8 +153,24 @@ async function onEvent(env, ev) {
     }
 }
 
+// what /champs needs: names as shown on the leaderboard ("Same person" applied), the squad, champion emojis
+async function champsCtx(env) {
+    const al = await aliasesOf(env);
+    const [h, games, pools, links] = await Promise.all([helpers(env), loadGames(env, al), getJson(env, 'pools', {}), getJson(env, 'links', {})]);
+    const names = [...new Set([...games.flatMap(g => g.players.map(p => p.who)), ...Object.values(al), ...Object.keys(pools), ...Object.values(links)].filter(Boolean))];
+    const canon = typed => {
+        const t = String(typed || '').trim();
+        if (!t) return null;
+        const c = canonName(al, t);
+        return names.find(n => n.toLowerCase() === String(c).toLowerCase()) || c;
+    };
+    return { canon, squad: async () => names, e: h.e };
+}
+
 async function onInteraction(env, it) {
     if (it.type === 1) return { type: 1 };   // PING
+    if (it.type === 2 && it.data && it.data.name === 'champs') return onCommand(env, it, await champsCtx(env));
+    if (it.type === 4 && it.data && it.data.name === 'champs') return onAutocomplete(env, it, await champsCtx(env));
     if (it.type !== 3) return { type: 4, data: { content: 'Nothing to do here.', flags: 64 } };
     const id = it.data.custom_id;
     if (id.startsWith('lb:')) {

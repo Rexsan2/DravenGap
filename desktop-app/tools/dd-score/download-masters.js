@@ -1,9 +1,10 @@
 // One-off: Master+ ranked solo games for the DD Score champion baselines. Run with Electron (it needs safeStorage to read the
 // DravenGap Riot key; the key never leaves this process and is not printed). No windows; hardware acceleration off.
 //   electron download.js <outDir> [platform=EUW1] [target=2000]
-// Writes <outDir>/games.jsonl (one compacted game per line, stats only) and <outDir>/progress.json (resumable), logs to stdout.
+// Writes <outDir>/games.jsonl (one compacted game per line, stats only), <outDir>/raw/<id>.json.gz (Riot's full record, so a later
+// change to the compact format can be refit without downloading again) and <outDir>/progress.json (resumable), logs to stdout.
 const { app, safeStorage } = require('electron');
-const fs = require('fs'), path = require('path'), https = require('https');
+const fs = require('fs'), path = require('path'), https = require('https'), zlib = require('zlib');
 app.disableHardwareAcceleration();
 app.setPath('userData', path.join(process.env.APPDATA, 'draftdiff'));   // the app's data folder: its key file and its keychain entry
 
@@ -11,7 +12,9 @@ const APP = path.join(__dirname, '..', '..') + '/';   // desktop-app/
 const C = require(APP + 'profile-compact.js');
 const OUT = process.argv[2], PLATFORM = (process.argv[3] || 'EUW1').toUpperCase(), TARGET = Number(process.argv[4] || 2000);
 const REGION = { EUW1: 'europe', EUN1: 'europe', TR1: 'europe', RU: 'europe', NA1: 'americas', BR1: 'americas', LA1: 'americas', LA2: 'americas', KR: 'asia', JP1: 'asia' }[PLATFORM] || 'europe';
-const GAP_MS = 1250;                        // 96 requests / 2 min: under a personal key's 100 / 2 min (and 20 / s)
+// 48 requests / 2 min: half a personal key's 100 / 2 min, so a running DravenGap (same key) still gets its games in time; at 1250
+// (96 / 2 min) the app's post-game requests waited behind this and the Discord report was late (2026-12-12). DD_GAP_MS overrides.
+const GAP_MS = Number(process.env.DD_GAP_MS) || 2500;
 const SINCE = Math.floor((Date.now() - 21 * 86400e3) / 1000);   // games of the last 3 weeks (about the current and previous patch)
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
@@ -45,7 +48,7 @@ app.whenReady().then(async () => {
         if (!fs.existsSync(kf) || !safeStorage.isEncryptionAvailable()) throw new Error('no saved Riot key');
         key = safeStorage.decryptString(fs.readFileSync(kf));
         if (!/^RGAPI-/.test(key)) throw new Error('the saved key does not look like a Riot key');
-        fs.mkdirSync(OUT, { recursive: true });
+        fs.mkdirSync(path.join(OUT, 'raw'), { recursive: true });
         const progFile = path.join(OUT, 'progress.json'), gamesFile = path.join(OUT, 'games.jsonl');
         const prog = fs.existsSync(progFile) ? JSON.parse(fs.readFileSync(progFile, 'utf8')) : { platform: PLATFORM, players: null, nextPlayer: 0, ids: [], done: [] };
         const done = new Set(prog.done);
@@ -84,7 +87,10 @@ app.whenReady().then(async () => {
             const r = await get(rhost, `/lol/match/v5/matches/${id}`);
             done.add(id); prog.done.push(id);
             const m = r.body && C.compactMatch(r.body, { noScore: true });
-            if (m && !m.remake && m.players.length === 10) { fs.writeSync(out, JSON.stringify(m) + '\n'); n++; }
+            if (m && !m.remake && m.players.length === 10) {
+                fs.writeSync(out, JSON.stringify(m) + '\n'); n++;
+                fs.writeFileSync(path.join(OUT, 'raw', `${id}.json.gz`), zlib.gzipSync(JSON.stringify(r.body)));
+            }
             if (n % 25 === 0) { save(); const rate = (n - n0) / ((Date.now() - t0) / 60000); log(`games: ${n}/${TARGET} (${rate.toFixed(0)}/min, ~${Math.round((TARGET - n) / Math.max(1, rate))} min left)`); }
         }
         fs.closeSync(out); save();

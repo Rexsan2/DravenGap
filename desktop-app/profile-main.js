@@ -22,7 +22,7 @@
 //   profile:lp-history ()                                 -> { ok, list:[{at,q,win,before,after,delta,dodge?}], current }   (your LP per ranked game, read from the client)
 //   profile:session   ()                                  -> { ok, lcu, games today [{q,champId,win,k,d,a,at,dur}], w, l, lp:{queueType:delta} }   (client match history; no Riot requests)
 //   profile:duo       ()                                  -> { ok, lcu, inLobby, partners:[{gameName,tagLine,positions,assigned,championId}], me:{...,positions,assigned} }  (client lobby; no Riot requests)
-//   profile:duo-history ({owner, partner:{gameName,tagLine,puuid?}}) -> { ok, games, w, pairs:[{mine,theirs,games,w,myPos,theirPos}], lanes[], partnerChamps:{POS:{champId:n}} }  (cached games only)
+//   profile:duo-history ({owner, partner:{gameName,tagLine,puuid?}, max?}) -> { ok, games, w, pairs:[{mine,theirs,games,w,myPos,theirPos}], lanes[], partnerChamps:{POS:{champId:n}} }  (cached games only; the newest `max`, default 400, up to 5000)
 //                         a teammate is the partner by puuid (games before a Riot ID change) or by name#tag
 //   profile:group-history ({owner, partners:[{gameName,tagLine,puuid?}] (1-4), patches}) -> games with ALL of them on your team:
 //                         { ok, scanned, games, w, combos:[{champs:[you, ...partners], pos:[...], games, w}], lineups:[{pos:[...], games, w}] }  (cached games only)
@@ -784,7 +784,8 @@ function register(deps) {
         const want = partnerOf(a.partner);
         if (!want.g && !want.pu) throw new ProfileError('BAD_INPUT', 'No partner.');
         const doc = cache.peekPlayer(puuid);
-        const rows = doc ? Object.values(doc.rows).filter(r => !r.rm && !C.isExcludedFromAll(r.q)).sort((x, y) => y.end - x.end).slice(0, 400) : [];
+        const max = Math.min(5000, Math.max(1, parseInt(a.max, 10) || 400));   // Teammates' pools read every saved game
+        const rows = doc ? Object.values(doc.rows).filter(r => !r.rm && !C.isExcludedFromAll(r.q)).sort((x, y) => y.end - x.end).slice(0, max) : [];
         const cms = new Array(rows.length).fill(null);
         await pool(rows, 6, async (r, i) => { const raw = await cache.getMatch(r.id); if (raw) cms[i] = compactOf(raw); });
         const out = { ok: true, puuid, scanned: 0, games: 0, w: 0, pairs: [], lanes: [], partnerChamps: {} };
@@ -862,8 +863,11 @@ function register(deps) {
         const ctl = { cancel: false, abort: new Promise(r => { fireAbort = r; }), fire: () => fireAbort() };
         backfills.set(puuid, ctl);
         const max = Math.min(400, Math.max(10, parseInt(a.max, 10) || 100));
+        // older: also last season's games (Riot keeps about two years); they feed Duo / Teammates' pools / My pool, while the
+        // season views (ledger, insights) still count this season only
+        const older = !!a.older;
         (async () => {
-            const since = C.seasonStart();
+            const since = older ? C.seasonStart(C.seasonStart() - 86400000) : C.seasonStart();
             let done = 0, state = 'done', err = null;
             // A step that never settles (stalled socket, limiter stuck) ends the run instead of hanging the header forever;
             // Cancel also ends it at once.
@@ -884,7 +888,7 @@ function register(deps) {
                 const doc = cache.player(pu);
                 done = 0;
                 // Riot lists this season's games only (startTime, epoch seconds); a game older than that still stops the run at once
-                for (let start = 0; start < 1000 && !ctl.cancel && done < max; start += 100) {
+                for (let start = 0; start < (older ? 4000 : 1000) && !ctl.cancel && done < max; start += 100) {
                     announceWait();
                     const ids = await guard(regionalGet(platform, idsPath(pu, 'all', start, 100) + '&startTime=' + Math.floor(since / 1000), { priority: PRIORITY.BACKGROUND, nullOn404: true }), BACKFILL_STEP_MS) || [];
                     if (!ids.length) break;
@@ -1485,7 +1489,17 @@ function register(deps) {
             }
             if (r.skipped === 'no-key') return;
             if (r.skipped) continue;
-            if (target ? hasGame(r.puuid, target) : r.added) return;
+            if (target ? hasGame(r.puuid, target) : r.added) {
+                // The game can be downloaded by another request first: "Follow my game" opens your profile as the game ends, and its
+                // match list loads the new game with an update that is not the owner's. refreshOwner then adds nothing, and without
+                // this the owner's update (post-game toast, Discord report) was never sent (2026-12-12: a game ended 13:38:27 and
+                // was saved by the profile at 13:38:32; the Discord report never came). Listeners skip a game they already handled.
+                if (target && !r.added) {
+                    const doc = cache.peekPlayer(r.puuid), id = doc && doc.idx.all && doc.idx.all.ids.find(x => x.endsWith('_' + target));
+                    if (id) push('profile:update', { kind: 'matches', owner: true, puuid: r.puuid, group: 'all', added: 1, ids: [id], src: 'late' });
+                }
+                return;
+            }
         }
     }
 

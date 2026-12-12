@@ -13,11 +13,11 @@
     // draft check only compare inside one map (maths audit P5)
     const INS_ORDER = ['sr', ...GROUP_ORDER];
     const GROUP_LABEL = { sr: 'Summoner’s Rift', all: 'All', solo: 'Ranked Solo', flex: 'Flex', normal: 'Normal', aram: 'ARAM', mayhem: 'ARAM Mayhem', arena: 'Arena' };
-    const GROUP_QUEUES = { sr: [400, 420, 430, 440, 480, 490, 700, 1400], all: null, solo: [420], flex: [440], normal: [400, 430, 480, 490], aram: [450], mayhem: [2400], arena: [1700, 1710, 1750] };
+    const GROUP_QUEUES = { sr: [400, 420, 430, 440, 480, 490, 700, 710, 1400], all: null, solo: [420], flex: [440], normal: [400, 430, 480, 490], aram: [450], mayhem: [2400], arena: [1700, 1710, 1750] };
     // "All" never adds Arena and the other non-5v5 modes (owner decision 2026-10-11); CS, gold and vision per minute use Summoner's Rift
     // queues only. profile:static sends the real lists (profile-compact.js) at start-up; these are the same values for the first paint.
     let ALL_EXCLUDE = [1700, 1710, 1750, 1800, 1810, 1820, 1830, 1840, 2000, 2010, 2020, ...Array.from({ length: 100 }, (_, i) => 800 + i)];   // + Co-op vs AI (800-899, P10)
-    let SR_Q = [400, 420, 430, 440, 480, 490, 700, 1400];
+    let SR_Q = [400, 420, 430, 440, 480, 490, 700, 710, 1400];
     const qIn = (group, q) => { const l = GROUP_QUEUES[group]; return l ? l.includes(q) : !ALL_EXCLUDE.includes(q); };
     const isSr = q => SR_Q.includes(q);
     const isArena = m => !!m && (m.mode === 'CHERRY' || GROUP_QUEUES.arena.includes(m.queueId));
@@ -820,7 +820,7 @@
           <div class="pf-avatar">${icon(ic, 'pf-avatar-img', '')}<span class="pf-level">${num(p.summonerLevel)}</span></div>
           <div class="pf-id"><div class="pf-name">${esc(p.gameName)}<i>#${esc(p.tagLine)}</i></div>
             <div class="pf-sub">${esc(p.platform)}${onOwnProfile() ? ' &middot; your account' : ''}${bf ? ' &middot; ' + esc(bf) + bfw + ' <button class="pf-btn pf-small" data-act="backfill-cancel">Cancel</button>' : ''}${bfEnd}</div>
-            <div class="pf-head-actions"><button class="pf-btn pf-small" data-act="backfill" ${S.backfill && S.backfill.state === 'running' ? 'disabled' : ''}>Load season history</button></div></div>
+            <div class="pf-head-actions"><button class="pf-btn pf-small" data-act="backfill" ${S.backfill && S.backfill.state === 'running' ? 'disabled' : ''}>Load season history</button>${onOwnProfile() ? ` <button class="pf-btn pf-small" data-act="backfill-older" title="Up to 400 more of your games per click, back to the start of last season: more games with your friends for Duo and Teammates' pools (season stats still count this season only)" ${S.backfill && S.backfill.state === 'running' ? 'disabled' : ''}>Load last season</button>` : ''}</div></div>
           <div class="pf-ranks">${rankCard('Ranked Solo/Duo', solo, rankGone)}${rankCard('Ranked Flex', flex, rankGone)}</div></div>`;
     }
 
@@ -1065,12 +1065,13 @@
         if (ddx && window.DDScoreMath) return `<button type="button" class="pf-score pf-score-btn${ddx.open ? ' on' : ''}" data-act="ddx" data-id="${esc(ddx.id)}" data-i="${ddx.i}" title="Why this score? Click for the breakdown" aria-expanded="${ddx.open ? 'true' : 'false'}">${inner}<span class="pf-ddx-caret">${ddx.open ? '&#9650;' : '&#9660;'}</span></button>`;
         return `<span class="pf-score" title="${esc(SCORE_TIP)}">${inner}</span>`;
     }
-    // "Why this score": the nine parts of the DD Score for player i of match m, what each is measured against, and how many score
+    // "Why this score": the eleven parts of the DD Score for player i of match m, what each is measured against, and how many score
     // points it adds or takes away compared with a typical player of the same role in this game (profile-score.js ddScoreBreakdown;
     // the effects add up to the score).
-    const DDX_LABEL = { kda: 'KDA', kp: 'Kill participation', dmg: 'Damage to champions', tank: 'Damage absorbed', gold: 'Gold', cs: 'CS per minute', vis: 'Vision per minute', obj: 'Objective damage', surv: 'Deaths' };
-    const DDX_WHAT = { kda: '(kills + 0.8 × assists + 1) / (deaths + 1)', kp: 'share of the team\'s kills', dmg: 'damage dealt to champions', tank: 'damage taken + self-mitigated', gold: 'gold earned',
-        cs: 'minions and monsters per minute', vis: 'vision score per minute', obj: 'damage to towers, dragons, barons...', surv: 'fewer deaths than the game average is better' };
+    const DDX_LABEL = { kda: 'KDA', kp: 'Kill participation', dmg: 'Damage to champions', tank: 'Damage absorbed', gold: 'Gold', cs: 'CS per minute', vis: 'Vision per minute', obj: 'Objective damage', surv: 'Deaths', help: 'Healing & shielding', cc: 'Crowd control' };
+    const DDX_WHAT = { kda: '(kills + 0.8 × assists + 2) / (deaths + 2); above typical it counts only as far as the player was in the fights', kp: 'share of the team\'s kills', dmg: 'damage dealt to champions', tank: 'damage taken + self-mitigated', gold: 'gold earned',
+        cs: 'minions and monsters per minute', vis: 'vision score per minute', obj: 'damage to towers, dragons, barons...', surv: 'fewer deaths than the game average is better (counts above typical only as far as the player was in the fights)',
+        help: 'healing and shielding given to teammates (counts as far as this champion usually heals or shields)', cc: 'seconds of crowd control on enemies (counts as far as this champion usually has it)' };
     function ddxHtml(m, i) {
         const M = window.DDScoreMath, p = m.players[i];
         if (!M || !p) return '';
@@ -1078,7 +1079,7 @@
         // the model that scored this game (m.scm = its build time; 0 = scored without one). A game scored by an older model
         // is explained with the current one (it is rescored when the list reloads)
         const model = m.scm && S.scoreModel && S.scoreModel.usable ? S.scoreModel : null;
-        const b = M.ddScoreBreakdown(m.players, { dur: m.dur, remake: m.remake, sr, model }, i);
+        const b = M.ddScoreBreakdown(m.players, { dur: m.dur, remake: m.remake, sr, model, queue: m.queueId }, i);
         if (!b) return `<div class="pf-ddx pf-muted">No DD Score for this game (remake or not a 5v5 game).</div>`;
         const role = b.role === 'ANY' ? null : (POS_LABEL[b.role] || b.role);
         const group = role ? `both ${role}s` : 'the game';
@@ -1091,14 +1092,16 @@
             : `Compared with a typical ${role}${S.scoreModel && S.scoreModel.usable ? '' : ' (champion-aware scoring starts once enough games are saved)'}.`;
         const stale = m.scm && S.scoreModel && S.scoreModel.built !== m.scm;
         const k1 = v => (v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : String(Math.round(v)));
-        const fmt = (key, v) => key === 'kda' ? v.toFixed(2) : key === 'kp' ? Math.round(v * 100) + '%' : key === 'cs' || key === 'vis' ? v.toFixed(1) : key === 'surv' ? (Math.round(v * 10) / 10).toString() : k1(v);
-        const you = x => x.key === 'kda' ? `${p.k}/${p.d}/${p.a} = ${fmt('kda', x.raw)}` : x.key === 'surv' ? `${p.d} death${p.d === 1 ? '' : 's'}` : x.key === 'cs' ? `${fmt('cs', x.raw)}/min` : x.key === 'vis' ? `${fmt('vis', x.raw)}/min` : fmt(x.key, x.raw);
+        const perMin = key => key === 'cs' || key === 'vis' || key === 'help' || key === 'cc';   // compared per minute
+        const fmt = (key, v) => key === 'kda' ? v.toFixed(2) : key === 'kp' ? Math.round(v * 100) + '%' : key === 'cs' || key === 'vis' ? v.toFixed(1) : key === 'help' ? String(Math.round(v)) : key === 'cc' ? v.toFixed(2) + ' s' : key === 'surv' ? (Math.round(v * 10) / 10).toString() : k1(v);
+        const you = x => x.key === 'kda' ? `${p.k}/${p.d}/${p.a} = ${fmt('kda', x.raw)}` : x.key === 'surv' ? `${p.d} death${p.d === 1 ? '' : 's'}` : perMin(x.key) ? `${fmt(x.key, x.raw)}/min` : fmt(x.key, x.raw);
         const opp = b.vs != null ? champName(b.vs) : null;
         const vs = x => x.norm == null ? 'not counted without lanes'
             : x.alt === 'lobby' ? `${fmt(x.key, x.norm)} expected from the whole game (the other ${role}${opp ? `, ${opp},` : ''} is too unusual to compare with)`
+            : x.alt === 'game' ? `${fmt(x.key, x.norm)} expected for ${who || role} from the whole game`
             : x.alt === 'none' ? `not compared (the other ${role}${opp ? `, ${opp},` : ''} is too unusual to compare with)`
-            : who ? (x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${who}` : `${fmt(x.key === 'surv' ? 'surv' : x.key, x.norm)} expected for ${who} in this game`)
-            : x.key === 'cs' || x.key === 'vis' ? `${fmt(x.key, x.norm)}/min expected for ${role}`
+            : who ? (perMin(x.key) ? `${fmt(x.key, x.norm)}/min expected for ${who}` : `${fmt(x.key === 'surv' ? 'surv' : x.key, x.norm)} expected for ${who} in this game`)
+            : perMin(x.key) ? `${fmt(x.key, x.norm)}/min expected for ${role}`
             : x.key === 'surv' ? `${fmt('surv', x.norm)} average in the game`
             : `${fmt(x.key, x.norm)} average of ${group}`;
         const maxEff = Math.max(0.3, ...b.parts.map(x => Math.abs(x.effect)));
@@ -1125,7 +1128,7 @@
               <span>Win bonus: <b>${b.win ? '+' + b.win.toFixed(1) : '0'}</b></span>
               <span>= <b class="${scoreCls(b.score)}">${clamped.toFixed(1)}</b>${Math.abs(b.unrounded - clamped) > 0.06 ? ' <span class="pf-muted">(scores stop at 0 and 10)</span>' : ''}</span>
             </div>
-            <p class="pf-muted pf-ddx-note">Each part is this player's number divided by the comparison (1.00× = typical), weighted for the role. The score compares the weighted total with the other 9 players: ${role ? `the same position on both teams sets the level${fac ? ', adjusted for how each of the two champions usually plays (a tank is not expected to out-damage a carry, and an off-meta opponent does not set the bar; one too unusual to compare with on damage is replaced by the whole game)' : ''}, and a role calibration keeps every position averaging the same and earning a fair share of MVP / ACE` : 'without lanes, the whole game sets each "typical"'}. "Typical" depends on how close the game was, so the same stats can score differently in another game.</p>
+            <p class="pf-muted pf-ddx-note">Each part is this player's number divided by the comparison (1.00× = typical), weighted for the role. The score compares the weighted total with the other 9 players: ${role ? `${fac ? 'each part is compared with what this kind of champion usually does of the whole game in this position (a tank is not expected to out-damage a carry, and the lane opponent does not set the bar)' : 'the same position on both teams sets the level'}; KDA and deaths count above typical only as far as the player was in the fights, and a role balance (one per queue: solo, flex, Ranked 5s, normals) keeps every position at the same average place` : 'without lanes, the whole game sets each "typical"'}. "Typical" depends on how close the game was, so the same stats can score differently in another game.</p>
           </div>`;
     }
 
@@ -1762,10 +1765,11 @@
             else if (r) S.matchError = r;
             await loadMatches(true, true); loadLedger(); paintBody(); loadSeasons(false);
         }
-        else if (act === 'backfill') {
-            S.backfill = { state: 'running', done: 0, total: 100 }; S.backfillEnd = null; paintBody();
+        else if (act === 'backfill' || act === 'backfill-older') {
+            const older = act === 'backfill-older', max = older ? 400 : 100;   // older: last season too (Teammates' pools, Duo)
+            S.backfill = { state: 'running', done: 0, total: max }; S.backfillEnd = null; paintBody();
             const token = S.token;
-            const r = await api.invoke('profile:backfill', { puuid: S.profile.puuid, platform: S.profile.platform, max: 100 }).catch(e => ({ ok: false, code: 'ERROR', error: e.message }));
+            const r = await api.invoke('profile:backfill', { puuid: S.profile.puuid, platform: S.profile.platform, max, older }).catch(e => ({ ok: false, code: 'ERROR', error: e.message }));
             if (token === S.token && (!r || !r.ok)) { S.backfill = null; S.backfillEnd = { state: 'error', error: r || { code: 'ERROR' }, done: 0 }; paintBody(); }
         }
         else if (act === 'backfill-cancel') { if (S.profile) api.invoke('profile:backfill-cancel', { puuid: S.profile.puuid }).catch(() => null); }

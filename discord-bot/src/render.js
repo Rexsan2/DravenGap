@@ -46,7 +46,8 @@ export function draft(ev, h, hasImage, extra = 0) {
     const roles = Object.keys(ev.open || {}).filter(r => (ev.open[r] || []).length);
     const picks = roles.map(r => {
         const list = ev.open[r];
-        const head = `**${ROLE_NAME[r]}**${who(r) ? ' · ' + esc(who(r)) : ''}${r === ev.myRole ? ' · *you*' : ''}`;
+        // pools: lanes whose picks are only that teammate's champions (the app's Teammates' pools)
+        const head = `**${ROLE_NAME[r]}**${who(r) ? ' · ' + esc(who(r)) : ''}${r === ev.myRole ? ' · *you*' : ''}${ev.pools && ev.pools[r] ? ' · *their champions*' : ''}`;
         const line = list.map(p => `${h.e(p.champ)} **${esc(p.champ)}** \`${pct(p.d)}\``).join('  ');
         return `${head}\n${line}`;
     }).join('\n');

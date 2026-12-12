@@ -4,7 +4,7 @@
 // Names for the queues the view cares about (Riot's queues.json; the list is refreshed at runtime for unknown ids).
 const QUEUE_NAMES = {
     400: 'Normal Draft', 420: 'Ranked Solo/Duo', 430: 'Normal Blind', 440: 'Ranked Flex', 450: 'ARAM', 480: 'Swiftplay',
-    490: 'Quickplay', 700: 'Clash', 720: 'ARAM Clash', 900: 'ARURF', 1020: 'One for All', 1300: 'Nexus Blitz', 1400: 'Ultimate Spellbook',
+    490: 'Quickplay', 700: 'Clash', 710: 'Ranked 5s', 720: 'ARAM Clash', 900: 'ARURF', 1020: 'One for All', 1300: 'Nexus Blitz', 1400: 'Ultimate Spellbook',
     1700: 'Arena', 1710: 'Arena', 1750: 'Arena', // 1750 = "Arena 3x6" (CommunityDragon; missing from Riot's queues.json)
      1900: 'URF', 2400: 'ARAM Mayhem', 830: 'Co-op vs AI', 840: 'Co-op vs AI', 850: 'Co-op vs AI'
 };
@@ -105,6 +105,10 @@ function compactMatch(raw, opts) {
         kp: teamKills[p.teamId] ? Math.round(((p.kills || 0) + (p.assists || 0)) / teamKills[p.teamId] * 100) : 0,
         early: !!p.gameEndedInEarlySurrender,
         pid: p.participantId || 0, mit: p.damageSelfMitigated || 0, obj: p.damageDealtToObjectives || 0, tur: p.damageDealtToTurrets || 0,
+        // DD Score's support parts (2026-12-12): healing + shielding given to teammates, and seconds of crowd control on enemies.
+        // null when the record has no such field (games recorded from the client): the score then treats the part as typical.
+        hs: p.totalHealsOnTeammates == null && p.totalDamageShieldedOnTeammates == null ? null : (p.totalHealsOnTeammates || 0) + (p.totalDamageShieldedOnTeammates || 0),
+        cc: p.timeCCingOthers == null ? null : p.timeCCingOthers,
         plc: p.placement || 0, sub: p.playerSubteamId || 0,   // Arena: final placement (1-8, or 1-6 with trios) and the team (subteam) you played in
         pk: compactPerks(p.perks)
     }));
@@ -116,7 +120,7 @@ function compactMatch(raw, opts) {
     const remake = dur < 300 || players.some(p => p.early);
     if (!(opts && opts.noScore)) {
         // role expectations (CS, vision) only in Summoner's Rift queues; the model adds the champion factors and its calibration
-        const sc = ddScores(players, { dur, remake, sr: isSrQueue(info.queueId), model: scoreModel });
+        const sc = ddScores(players, { dur, remake, sr: isSrQueue(info.queueId), model: scoreModel, queue: info.queueId });
         players.forEach((p, i) => { if (sc[i]) { p.sc = sc[i].score; p.rk = sc[i].rank; p.bd = sc[i].badge; } });
     }
     const arena = players.some(p => p.plc > 0);
@@ -215,6 +219,8 @@ function lcuGameToMatch(game, { platform, ownerLcuPuuid, ownerApiPuuid } = {}) {
             wardsPlaced: s.wardsPlaced || 0, wardsKilled: s.wardsKilled || 0, visionWardsBoughtInGame: s.visionWardsBoughtInGame || 0,
             totalDamageDealtToChampions: s.totalDamageDealtToChampions || 0, totalDamageTaken: s.totalDamageTaken || 0, goldEarned: s.goldEarned || 0,
             damageSelfMitigated: s.damageSelfMitigated || 0, damageDealtToObjectives: s.damageDealtToObjectives || 0, damageDealtToTurrets: s.damageDealtToTurrets || 0,
+            // (the client's record has no healing / shielding on teammates; crowd control only when it carries it)
+            ...(s.timeCCingOthers != null ? { timeCCingOthers: s.timeCCingOthers } : {}),
             item0: s.item0 || 0, item1: s.item1 || 0, item2: s.item2 || 0, item3: s.item3 || 0, item4: s.item4 || 0, item5: s.item5 || 0, item6: s.item6 || 0,
             gameEndedInEarlySurrender: !!s.gameEndedInEarlySurrender, participantId: p.participantId, teamPosition: '', individualPosition: '', perks
         };

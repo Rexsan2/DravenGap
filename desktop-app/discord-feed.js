@@ -13,8 +13,8 @@
     const api = window.electronAPI && window.electronAPI.feature;
     if (!DD || !api) return;
     const SQUAD_MIN = 10;
-    const QUEUE = { 400: 'Normal Draft', 420: 'Ranked Solo/Duo', 430: 'Normal Blind', 440: 'Ranked Flex', 480: 'Swiftplay', 490: 'Quickplay', 700: 'Clash' };
-    const SR = new Set([400, 420, 430, 440, 480, 490, 700]);
+    const QUEUE = { 400: 'Normal Draft', 420: 'Ranked Solo/Duo', 430: 'Normal Blind', 440: 'Ranked Flex', 480: 'Swiftplay', 490: 'Quickplay', 700: 'Clash', 710: 'Ranked 5s' };
+    const SR = new Set([400, 420, 430, 440, 480, 490, 700, 710]);   // 710: Ranked 5s (five-stack ranked, 2026)
     const MAYHEM = 2400;   // ARAM: Mayhem: a post-match report, but never the leaderboard (DD Score without roles)
     const ROLE = { top: 'TOP', jungle: 'JUNGLE', middle: 'MIDDLE', bottom: 'BOTTOM', utility: 'SUPPORT' };
     let on = false, timer = null, lastSig = '', draftGame = null, queueId = null, squad = new Map(), squadAt = 0;
@@ -103,8 +103,10 @@
 
     // ---------------------------------------------------------------- post-match
     const POS_ROLE = { TOP: 'TOP', JUNGLE: 'JUNGLE', MIDDLE: 'MIDDLE', BOTTOM: 'BOTTOM', UTILITY: 'SUPPORT' };
+    const ROASTABLE = ['kda', 'kp', 'dmg', 'tank', 'gold', 'cs', 'vis', 'obj', 'surv'];
     function weakest(b, p, players) {
-        const part = b.parts.filter(x => x.weight > 0).sort((x, y) => x.effect - y.effect)[0];
+        // only the parts the bot has a roast for (help / cc, added 2026-12-12, have none)
+        const part = b.parts.filter(x => x.weight > 0 && ROASTABLE.includes(x.key)).sort((x, y) => x.effect - y.effect)[0];
         if (!part || part.effect > -0.25) return null;
         const one = v => (Math.round(v * 10) / 10).toString();
         const pct = part.norm > 0 ? Math.round((1 - part.raw / part.norm) * 100) : 0;
@@ -137,7 +139,7 @@
         const M = window.DDScoreMath;
         const mr = await api.invoke('profile:score-model').catch(() => null);
         const model = m.scm && mr && mr.ok && mr.model && mr.model.usable ? mr.model : null;
-        const opts = { dur: m.dur, remake: m.remake, sr: !mayhem, model };   // as the profile scored it (profile-compact.js)
+        const opts = { dur: m.dur, remake: m.remake, sr: !mayhem, model, queue: m.queueId };   // as the profile scored it (profile-compact.js)
         const team = m.players.filter(p => p.team === me.team);
         const teamDmg = team.reduce((t, p) => t + p.dmg, 0) || 1;
         const sqName = p => sq.get(p.puuid) || sq.get(`${p.name}#${p.tag}`.toLowerCase());

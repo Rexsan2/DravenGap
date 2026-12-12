@@ -70,7 +70,7 @@ const avg = a => a.reduce((x, y) => x + y, 0) / a.length, q = (a, p) => [...a].s
 console.log('score distribution n=%d: mean %s median %s p10 %s p90 %s | best-of-game mean %s (p10 %s) | worst-of-game mean %s | winners %s losers %s | MVP/game %s ACE/game %s',
     all.length, avg(all).toFixed(2), q(all, .5), q(all, .1), q(all, .9), avg(best).toFixed(2), q(best, .1), avg(worst).toFixed(2), avg(winners).toFixed(2), avg(losers).toFixed(2), mvps / 2000, aces / 2000);
 ok(bounds, '0-10 bounds');
-ok(avg(all) > 5.2 && avg(all) < 5.8, 'typical ~5.5'); ok(avg(best) > 8.3 && avg(best) < 9.7, 'best near 9'); ok(avg(winners) > avg(losers), 'winners score higher');
+ok(avg(all) > 5.2 && avg(all) < 5.8, 'typical ~5.5'); ok(avg(best) > 8.3 && avg(best) < 9.9, 'best near 9-9.5 (SPREAD_UP 2.5 above the game mean, 2026-12-12)'); ok(avg(winners) > avg(losers), 'winners score higher');
 ok(mvps === 2000 && aces === 2000, 'exactly one MVP and one ACE per game');
 const gm = fakeGame(false);
 ok(SC.ddScores(gm.ps, { dur: 250, remake: true }).every(x => x === null), 'remake no score');

@@ -137,4 +137,21 @@ ok(lbr.type === 7 && lbr.data.flags === V.V2 && JSON.stringify(lbr.data).include
 const br = await (await interact({ type: 3, data: { custom_id: 'pm:breakdown' } })).json();
 ok(br.data.flags === 64 && /Weakest/.test(br.data.content), 'breakdown is private');
 
+// /champs: lists of champions per player, champion names autocomplete (KV champs = the champion list)
+kv.set('champs', JSON.stringify({ v: '16.24.1', byName: { Zilean: { id: 'Zilean' }, 'Renata Glasc': { id: 'Renata' }, Morgana: { id: 'Morgana' }, Mordekaiser: { id: 'Mordekaiser' }, Karma: { id: 'Karma' } } }));
+const cmd = (user, sub, options) => interact({ type: 2, member: { user: { id: user } }, data: { name: 'champs', options: [{ type: 1, name: sub, options }] } }).then(r => r.json());
+const auto = (user, sub, options) => interact({ type: 4, member: { user: { id: user } }, data: { name: 'champs', options: [{ type: 1, name: sub, options }] } }).then(r => r.json());
+ok(/Whose list/.test((await cmd('u2', 'add', [{ name: 'champion', value: 'Zilean' }])).data.content), '/champs without a player or a link asks who');
+const iam = await cmd('u1', 'iam', [{ name: 'player', value: 'Alex' }]);
+ok(iam.data.flags === 64 && JSON.parse(kv.get('links')).u1 === 'Alex', '/champs iam links the Discord user to a player');
+const add = await cmd('u1', 'add', [{ name: 'champion', value: 'Zilean' }, { name: 'champion2', value: 'renata' }, { name: 'champion3', value: 'nope' }]);
+ok(JSON.stringify(JSON.parse(kv.get('pools')).Alex) === JSON.stringify(['Zilean', 'Renata Glasc']) && /Not a champion: nope/.test(add.data.content), '/champs add: real names, typed short names resolved, unknown ones reported');
+const ac = await auto('u1', 'add', [{ name: 'champion', value: 'mor', focused: true }]);
+ok(ac.type === 8 && ac.data.choices.map(c => c.value).join() === 'Mordekaiser,Morgana', 'autocomplete offers real champion names');
+const acr = await auto('u1', 'remove', [{ name: 'champion', value: '', focused: true }]);
+ok(acr.data.choices.map(c => c.value).join() === 'Renata Glasc,Zilean', 'remove autocompletes from the player\'s own list');
+await cmd('u1', 'remove', [{ name: 'champion', value: 'Zilean' }]);
+const pr = await call({ type: 'pools' });
+ok(pr.status === 200 && JSON.stringify(pr.body.pools) === JSON.stringify({ Alex: ['Renata Glasc'] }), 'the app reads the lists (event pools)');
+
 console.log('discord-bot: ' + n + ' checks passed');

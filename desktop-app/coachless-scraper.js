@@ -399,25 +399,33 @@ async function scrapeChampionRole(opts) {
 // DETAIL (on demand): components all / 1st / 2nd / 3rd / 4th+, boots by slot, and rune detail (secondary trees,
 // sub-runes, shards) for the top keystones. Returns { items: { components, boots: { '1','2','3','4+' } },
 // runes: { byKeystone } }; the renderer merges it into the bulk record of that patch.
-// opts: { patch, champion?, championKey, role, client?, signal?, runeOptions? }
+// opts: { patch, champion?, championKey, role, client?, signal?, runeOptions?, wantKeystones?, runesOnly? }
+// wantKeystones: keystone ids whose rune detail is downloaded too, however rarely played (the renderer asks for the keystone it
+// recommends: a well-measured 1-3% keystone such as Zeri Bot's Conqueror is below minKeystoneShare). runesOnly: only the rune
+// detail of wantKeystones (~3-5 requests), for a patch whose other detail tables are already saved.
 async function scrapeChampionRoleDetail(opts) {
     const { client, cf, tag } = roleContext(opts);
     const ro = Object.assign({}, DEFAULT_RUNE_OPTIONS, opts.runeOptions);
-    const componentSlots = ITEM_SLOT_TABS.map(([slotName, slots]) =>
+    const runesOnly = !!opts.runesOnly;
+    const componentSlots = runesOnly ? [] : ITEM_SLOT_TABS.map(([slotName, slots]) =>
         fetchItems(client, cf, ITEM_TYPES.components, slots, `${tag} components/${slotName}`).then(rows => [slotName, rows]));
-    const bootSlots = ITEM_SLOT_TABS.filter(([slotName]) => slotName !== 'all').map(([slotName, slots]) =>
+    const bootSlots = runesOnly ? [] : ITEM_SLOT_TABS.filter(([slotName]) => slotName !== 'all').map(([slotName, slots]) =>
         fetchItems(client, cf, ITEM_TYPES.boots, slots, `${tag} boots/${slotName}`).then(rows => [slotName, rows]));
     const runesP = (async () => {
         // keystones from the overview (opts.keystones) save a round trip
-        const keystones = Array.isArray(opts.keystones) && opts.keystones.length ? opts.keystones
-            : keystonesWithTrees(tag, await client.call('POST', '/Rune/GetKeystoneData', { commonFilters: cf })).keystones;
-        const kept = keystones.filter(k => k.tree && k.pickRate >= ro.minKeystoneShare).slice(0, ro.maxKeystones);
-        if (!kept.length) { const first = keystones.find(k => k.tree); if (first) kept.push(first); }
+        const keystones = (Array.isArray(opts.keystones) && opts.keystones.length ? opts.keystones
+            : keystonesWithTrees(tag, await client.call('POST', '/Rune/GetKeystoneData', { commonFilters: cf })).keystones)
+            .map(k => (k.tree ? k : Object.assign({}, k, { tree: treeOfKeystone(k.id) })));
+        const want = new Set((Array.isArray(opts.wantKeystones) ? opts.wantKeystones : []).map(String));
+        const kept = runesOnly ? [] : keystones.filter(k => k.tree && k.pickRate >= ro.minKeystoneShare).slice(0, ro.maxKeystones);
+        if (!runesOnly && !kept.length) { const first = keystones.find(k => k.tree); if (first) kept.push(first); }
+        for (const k of keystones) if (k.tree && want.has(String(k.id)) && !kept.includes(k)) kept.push(k);
         const byKeystone = {};
         await Promise.all(kept.map(async k => { byKeystone[k.id] = await fetchKeystoneDetail(client, cf, k, ro, tag); }));
         return byKeystone;
     })();
     const [components, boots, byKeystone] = await Promise.all([Promise.all(componentSlots), Promise.all(bootSlots), runesP]);
+    if (runesOnly) return { runes: { byKeystone }, requests: client.requests };
     return {
         items: { components: Object.fromEntries(components), boots: Object.fromEntries(boots) },
         runes: { byKeystone }, requests: client.requests
